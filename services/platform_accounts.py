@@ -1,0 +1,91 @@
+"""Transactional account linking. Call only with server-verified identities.
+The caller owns the transaction and must roll back on any exception.
+"""
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from database.models.platform_identity import PlayerAccount, PlatformIdentity, LinkChallenge, AuthReplay
+from database.models.user import User
+
+
+def now_utc():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def validate_identity(platform: str, external_id: int):
+    if platform not in ("telegram", "vk") or type(external_id) is not int or not 0 < external_id < 2**63:
+        raise ValueError("Invalid platform identity")
+
+
+async def resolve_account(session: AsyncSession, platform: str, external_id: int) -> PlayerAccount:
+    validate_identity(platform, external_id)
+    identity = await session.get(PlatformIdentity, (platform, external_id))
+    if identity:
+        return await session.get(PlayerAccount, identity.account_id)
+    legacy = external_id if platform == "telegram" and await session.get(User, external_id) else None
+    account = PlayerAccount(id=str(uuid4()), legacy_telegram_id=legacy)
+    session.add(account)
+    await session.flush()
+    session.add(PlatformIdentity(platform=platform, external_id=external_id, account_id=account.id))
+    await session.flush()
+    return account
+
+
+async def issue_link(session: AsyncSession, source_platform: str, source_id: int, target_platform: str) -> str:
+    validate_identity(source_platform, source_id)
+    if target_platform not in ("telegram", "vk") or target_platform == source_platform:
+        raise ValueError("Invalid target platform")
+    account = await resolve_account(session, source_platform, source_id)
+    token = secrets.token_urlsafe(32)
+    session.add(LinkChallenge(token_hash=digest(token), account_id=account.id,
+                              target_platform=target_platform, expires_at=now_utc()+timedelta(minutes=5)))
+    await session.flush()
+    return token
+
+
+async def consume_link(session: AsyncSession, token: str, platform: str, external_id: int) -> str:
+    validate_identity(platform, external_id)
+    if not isinstance(token, str) or len(token) != 43:
+        raise ValueError("Invalid link token")
+    key = digest(token)
+    challenge = await session.get(LinkChallenge, key)
+    now = now_utc()
+    if not challenge or challenge.target_platform != platform or challenge.consumed_at or challenge.expires_at <= now:
+        raise ValueError("Invalid or expired link")
+    existing = await session.get(PlatformIdentity, (platform, external_id))
+    if existing and existing.account_id != challenge.account_id:
+        raise ValueError("Existing accounts require manual conflict resolution")
+    account = await session.get(PlayerAccount, challenge.account_id)
+    if platform == "telegram" and await session.get(User, external_id):
+        if account.legacy_telegram_id not in (None, external_id):
+            raise ValueError("Existing character conflict")
+        account.legacy_telegram_id = external_id
+    result = await session.execute(update(LinkChallenge).where(
+        LinkChallenge.token_hash == key, LinkChallenge.consumed_at.is_(None),
+        LinkChallenge.expires_at > now, LinkChallenge.target_platform == platform
+    ).values(consumed_at=now))
+    if result.rowcount != 1:
+        raise ValueError("Link already consumed")
+    if not existing:
+        session.add(PlatformIdentity(platform=platform, external_id=external_id, account_id=account.id))
+    await session.flush()
+    return account.id
+
+
+async def claim_verified_auth(session: AsyncSession, platform: str, canonical_signature: str, expires_at: datetime):
+    """Use canonical verified signature, not raw query ordering. Unique key rejects replay.
+    Freshness must be independently verified by the platform adapter.
+    """
+    if platform not in ("telegram", "vk") or not canonical_signature or expires_at <= now_utc():
+        raise ValueError("Expired or invalid authentication")
+    session.add(AuthReplay(fingerprint=digest(platform+":"+canonical_signature), expires_at=expires_at))
+    await session.flush()

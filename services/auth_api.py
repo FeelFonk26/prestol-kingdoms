@@ -92,7 +92,7 @@ async def link_telegram(request):
 
 
 async def vk_login(request):
-    secret = os.environ.get("VK_APP_SECRET", "")
+    secret = settings.VK_APP_SECRET
     if not secret:
         return web.json_response({"error": "vk_unavailable"}, status=503)
     try:
@@ -100,7 +100,7 @@ async def vk_login(request):
         if not isinstance(body, dict) or not isinstance(body.get("launch_params"), str):
             raise ValueError("Invalid request")
         uid, signature, expiry = verify_vk_session(
-            body["launch_params"], secret, int(os.environ["VK_APP_ID"]))
+            body["launch_params"], secret, settings.VK_APP_ID)
         async with AsyncSessionLocal() as db, db.begin():
             await claim_verified_auth(db, "vk", signature,
                 datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))

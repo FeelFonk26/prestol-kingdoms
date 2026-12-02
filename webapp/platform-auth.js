@@ -47,7 +47,7 @@ window.PrestolAuth = (() => {
     profile: () => request('profile', undefined, true, 'player'),
     action: (action, args, request_id) => {
       if (!request_id) throw new Error('Необходим идентификатор операции');
-      return request('action', {action, args, request_id}, true, 'player');
+      return request('action', {...(action === 'train_troops' ? {troop_type: args?.troop_type, amount: args?.amount} : {}), action, request_id}, true, 'player');
     },
     me: () => request('me', undefined, true),
     createLink: () => request('link', {}, true),

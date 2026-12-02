@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from core.database import AsyncSessionLocal
 from core.config import settings
 from services.telegram_auth import verify_telegram_launch
-from services.platform_accounts import resolve_account, claim_verified_auth, consume_link, issue_link
+from services.platform_accounts import resolve_account, claim_verified_auth, consume_link, issue_link, ensure_character
 from database.models.platform_identity import PlatformIdentity, PlayerAccount
 from database.models.user import User
 from sqlalchemy import select
@@ -31,6 +31,7 @@ async def telegram_login(request):
             await claim_verified_auth(db, "telegram", signature,
                 datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
             account = await resolve_account(db, "telegram", uid)
+            await ensure_character(db, account, "telegram", uid)
             token = await issue_session(db, "telegram", uid)
             account_id = account.id
     except (ValueError, IntegrityError):
@@ -84,6 +85,7 @@ async def link_telegram(request):
             await claim_verified_auth(db, "telegram", signature,
                 datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
             account_id = await consume_link(db, body.get("link_token"), "telegram", uid)
+            await ensure_character(db, await db.get(PlayerAccount, account_id), "telegram", uid)
             token = await issue_session(db, "telegram", uid)
     except (ValueError, IntegrityError):
         return web.json_response({"error": "link_failed"}, status=400)
@@ -108,6 +110,7 @@ async def vk_login(request):
                 account_id = await consume_link(db, body["link_token"], "vk", uid)
             else:
                 account_id = (await resolve_account(db, "vk", uid)).id
+            await ensure_character(db, await db.get(PlayerAccount, account_id), "vk", uid)
             token = await issue_session(db, "vk", uid)
     except (ValueError, IntegrityError, KeyError):
         return web.json_response({"error": "authentication_failed"}, status=401)

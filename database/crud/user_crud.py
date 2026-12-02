@@ -5,6 +5,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, UserBase, UserArmy
 from core.config import settings
+from database.crud.army_crud import lock_army_player
 
 async def get_user(session: AsyncSession, telegram_id: int) -> User | None:
     stmt = (
@@ -79,6 +80,7 @@ async def update_balance(
     user = await get_user(session, user_id)
     if not user:
         return False
+    user = await lock_army_player(session, user)
     if user.gold_coins + gold_delta < 0 or user.diamonds + diamond_delta < 0:
         return False
     user.gold_coins += gold_delta
@@ -87,6 +89,7 @@ async def update_balance(
     return True
 
 async def claim_daily_reward(session: AsyncSession, user: User) -> tuple[bool, int, int, str]:
+    user = await lock_army_player(session, user)
     now = datetime.utcnow()
     if user.daily_claimed_at and (now - user.daily_claimed_at) < timedelta(hours=24):
         remaining = timedelta(hours=24) - (now - user.daily_claimed_at)
@@ -111,6 +114,7 @@ VIP_PLANS = {
 }
 
 async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d") -> tuple[bool, str]:
+    user = await lock_army_player(session, user)
     plan_key = plan_key.lower()
     if plan_key not in VIP_PLANS:
         return False, "Invalid VIP membership plan selected!"

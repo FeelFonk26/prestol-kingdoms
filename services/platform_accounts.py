@@ -30,7 +30,11 @@ async def resolve_account(session: AsyncSession, platform: str, external_id: int
     validate_identity(platform, external_id)
     identity = await session.get(PlatformIdentity, (platform, external_id))
     if identity:
-        return await session.get(PlayerAccount, identity.account_id)
+        account = await session.get(PlayerAccount, identity.account_id)
+        if platform == "telegram" and account.legacy_telegram_id is None and await session.get(User, external_id):
+            account.legacy_telegram_id = external_id
+            await session.flush()
+        return account
     legacy = external_id if platform == "telegram" and await session.get(User, external_id) else None
     account = PlayerAccount(id=str(uuid4()), legacy_telegram_id=legacy)
     session.add(account)

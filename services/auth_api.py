@@ -1,5 +1,7 @@
 """Authentication HTTP routes. Mount explicitly on a trusted HTTPS backend."""
+import os
 from datetime import datetime, timezone
+from services.vk_auth import verify_vk_session
 from aiohttp import web
 from sqlalchemy.exc import IntegrityError
 from core.database import AsyncSessionLocal
@@ -88,7 +90,32 @@ async def link_telegram(request):
                              headers={"Cache-Control": "no-store"})
 
 
+async def vk_login(request):
+    secret = os.environ.get("VK_APP_SECRET", "")
+    if not secret:
+        return web.json_response({"error": "vk_unavailable"}, status=503)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict) or not isinstance(body.get("launch_params"), str):
+            raise ValueError("Invalid request")
+        uid, signature, expiry = verify_vk_session(
+            body["launch_params"], secret, int(os.environ["VK_APP_ID"]))
+        async with AsyncSessionLocal() as db, db.begin():
+            await claim_verified_auth(db, "vk", signature,
+                datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
+            if "link_token" in body:
+                account_id = await consume_link(db, body["link_token"], "vk", uid)
+            else:
+                account_id = (await resolve_account(db, "vk", uid)).id
+            token = await issue_session(db, "vk", uid)
+    except (ValueError, IntegrityError, KeyError):
+        return web.json_response({"error": "authentication_failed"}, status=401)
+    return web.json_response({"token": token, "account_id": account_id},
+                             headers={"Cache-Control": "no-store"})
+
+
 def register_auth_routes(app):
+    app.router.add_post("/api/auth/vk", vk_login)
     app.router.add_post("/api/auth/link", create_link)
     app.router.add_post("/api/auth/link/telegram", link_telegram)
     app.router.add_post("/api/auth/telegram", telegram_login)

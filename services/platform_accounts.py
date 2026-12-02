@@ -105,3 +105,29 @@ async def claim_verified_auth(session: AsyncSession, platform: str, canonical_si
         raise ValueError("Expired or invalid authentication")
     session.add(AuthReplay(fingerprint=digest(platform+":"+canonical_signature), expires_at=expires_at))
     await session.flush()
+
+
+async def ensure_character(session, account, platform, external_id):
+    """Create a character only after verified login; negative keys are internal VK IDs."""
+    from database.models import UserArmy, UserBase
+    from core.config import settings
+    validate_identity(platform, external_id)
+    account = (await session.execute(select(PlayerAccount).where(
+        PlayerAccount.id == account.id).with_for_update()
+        .execution_options(populate_existing=True))).scalar_one()
+    if account.legacy_telegram_id is not None:
+        return account.legacy_telegram_id
+    key = external_id if platform == "telegram" else -external_id
+    player = await session.get(User, key)
+    if player is None:
+        player = User(telegram_id=key, full_name="Воин",
+                      gold_coins=settings.STARTING_GOLD, diamonds=settings.STARTING_DIAMONDS,
+                      army=UserArmy(infantry_count=10, archer_count=5, siege_count=0, barracks_level=1),
+                      base=UserBase(hq_level=1, wall_level=1, wall_hp=500, max_wall_hp=500,
+                                    defense_turret_level=1, defense_power=100, collector_level=1,
+                                    last_collected_at=now_utc()))
+        session.add(player)
+        await session.flush()
+    account.legacy_telegram_id = key
+    await session.flush()
+    return key

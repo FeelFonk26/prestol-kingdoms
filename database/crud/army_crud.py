@@ -4,6 +4,14 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, UserArmy
 
+async def lock_army_player(session, user):
+    if session.get_bind().dialect.name == "postgresql":
+        return (await session.execute(select(User).where(User.telegram_id == user.telegram_id)
+            .options(selectinload(User.army), selectinload(User.base))
+            .execution_options(populate_existing=True).with_for_update())).scalar_one()
+    return user
+
+
 TROOP_PRICES = {
     "infantry": {"cost": 20, "name": "Infantry ⚔️", "power": 5},
     "archer": {"cost": 50, "name": "Archers 🏹", "power": 12},
@@ -11,6 +19,8 @@ TROOP_PRICES = {
 }
 
 async def train_troops(session: AsyncSession, user: User, troop_type: str, amount: int, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     if troop_type not in TROOP_PRICES:
         return False, "Invalid troop type! Options: infantry, archer, siege"
     
@@ -44,6 +54,8 @@ async def train_troops(session: AsyncSession, user: User, troop_type: str, amoun
     return True, f"✅ Successfully trained {amount} {TROOP_PRICES[troop_type]['name']} for {total_cost:,} 🪙! Army Power increased to {army.total_attack_power} 💥."
 
 async def upgrade_barracks(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     army = user.army
     cost = army.barracks_level * 2000
     if user.gold_coins < cost:

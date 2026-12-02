@@ -79,3 +79,18 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             with self.assertRaises(ValueError):
                 await consume_link(db, token, "vk", 456)
+
+    async def test_late_character_association(self):
+        async with self.sessions() as db, db.begin():
+            account = await resolve_account(db, "telegram", 123)
+            account_id = account.id
+            self.assertIsNone(account.legacy_telegram_id)
+            token = await issue_link(db, "telegram", 123, "vk")
+            await consume_link(db, token, "vk", 456)
+            db.add(user.User(telegram_id=123, gold_coins=4321))
+            await db.flush()
+            restored = await resolve_account(db, "telegram", 123)
+            self.assertEqual(restored.id, account_id)
+            self.assertEqual(restored.legacy_telegram_id, 123)
+            self.assertEqual((await resolve_account(db, "vk", 456)).id, account_id)
+            self.assertEqual((await db.get(user.User, 123)).gold_coins, 4321)

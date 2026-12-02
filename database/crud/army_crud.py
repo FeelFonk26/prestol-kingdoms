@@ -4,12 +4,20 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, UserArmy
 
+async def lock_players(session, *players):
+    if session.get_bind().dialect.name != "postgresql":
+        return players
+    ids = sorted({player.telegram_id for player in players})
+    with session.no_autoflush:
+        result = await session.execute(select(User).where(User.telegram_id.in_(ids))
+            .order_by(User.telegram_id).options(selectinload(User.army), selectinload(User.base))
+            .execution_options(populate_existing=True).with_for_update())
+        by_id = {player.telegram_id: player for player in result.scalars()}
+    return tuple(by_id[player.telegram_id] for player in players)
+
+
 async def lock_army_player(session, user):
-    if session.get_bind().dialect.name == "postgresql":
-        return (await session.execute(select(User).where(User.telegram_id == user.telegram_id)
-            .options(selectinload(User.army), selectinload(User.base))
-            .execution_options(populate_existing=True).with_for_update())).scalar_one()
-    return user
+    return (await lock_players(session, user))[0]
 
 
 TROOP_PRICES = {
@@ -24,7 +32,7 @@ async def train_troops(session: AsyncSession, user: User, troop_type: str, amoun
     if troop_type not in TROOP_PRICES:
         return False, "Invalid troop type! Options: infantry, archer, siege"
     
-    if amount <= 0 or amount > 1000:
+    if type(amount) is not int or amount <= 0 or amount > 1000:
         return False, "Please specify a valid troop amount (1 to 1000)."
     
     army = user.army

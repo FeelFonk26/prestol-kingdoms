@@ -2,14 +2,14 @@
 window.PrestolAuth = (() => {
   let token = null;
   let account = null;
-  async function request(path, body, authenticated = false) {
+  async function request(path, body, authenticated = false, namespace = 'auth') {
     const headers = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (authenticated) {
       if (!token) throw new Error('Необходимо войти в игру');
       headers.Authorization = 'Bearer ' + token;
     }
-    const response = await fetch('/api/auth/' + path, {
+    const response = await fetch('/api/' + namespace + '/' + path, {
       method: body === undefined ? 'GET' : 'POST',
       headers, credentials: 'omit', cache: 'no-store',
       ...(body === undefined ? {} : {body: JSON.stringify(body)})
@@ -44,6 +44,11 @@ window.PrestolAuth = (() => {
   }
   return Object.freeze({
     login,
+    profile: () => request('profile', undefined, true, 'player'),
+    action: (action, args, request_id) => {
+      if (!request_id) throw new Error('Необходим идентификатор операции');
+      return request('action', {action, args, request_id}, true, 'player');
+    },
     me: () => request('me', undefined, true),
     createLink: () => request('link', {}, true),
     logout: async () => {

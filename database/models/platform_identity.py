@@ -1,0 +1,38 @@
+"""Additive platform identity schema; existing gameplay keys remain unchanged."""
+from datetime import datetime
+from sqlalchemy import BigInteger, String, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+from core.database import Base
+
+
+class PlayerAccount(Base):
+    __tablename__ = "player_accounts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    legacy_telegram_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("users.telegram_id"), unique=True, nullable=True
+    )
+
+
+class PlatformIdentity(Base):
+    __tablename__ = "platform_identities"
+    __table_args__ = (UniqueConstraint("account_id", "platform"),)
+    platform: Mapped[str] = mapped_column(String(16), primary_key=True)
+    external_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("player_accounts.id"), nullable=False, index=True
+    )
+
+
+class LinkChallenge(Base):
+    __tablename__ = "platform_link_challenges"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("player_accounts.id"), nullable=False)
+    target_platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AuthReplay(Base):
+    __tablename__ = "platform_auth_replays"
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)

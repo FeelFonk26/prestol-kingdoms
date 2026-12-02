@@ -9,6 +9,7 @@ from core.database import AsyncSessionLocal
 from core.config import settings
 from core.logger import logger
 from database.models import UserBase
+from database.models.platform_identity import PlayerAccount, PlatformIdentity
 
 # In-memory tracking of sent alert thresholds: set of (user_id, shield_until_iso, threshold_tag)
 _sent_shield_alerts = set()
@@ -44,7 +45,13 @@ async def check_and_send_shield_alerts(bot: Bot) -> None:
                 diff = base.shield_until - now
                 rem_seconds = int(diff.total_seconds())
                 shield_iso = base.shield_until.isoformat()
-                user_id = user.telegram_id
+                identity = (await session.execute(select(PlatformIdentity.external_id)
+                    .join(PlayerAccount, PlayerAccount.id == PlatformIdentity.account_id)
+                    .where(PlayerAccount.legacy_telegram_id == user.telegram_id,
+                           PlatformIdentity.platform == "telegram"))).scalar_one_or_none()
+                user_id = identity if identity is not None else user.telegram_id
+                if user_id <= 0:
+                    continue
                 gold_at_risk = int(user.gold_coins * 0.70)
                 user_name = user.full_name or "Emperor"
 

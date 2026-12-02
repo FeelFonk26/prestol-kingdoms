@@ -103,7 +103,13 @@ async def main() -> None:
     await start_render_health_server()
 
     logger.info("PikoBot is active and polling updates...")
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    from services.vk_bot import run_vk_bot
+    vk_task = asyncio.create_task(run_vk_bot())
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        vk_task.cancel()
+        await asyncio.gather(vk_task, return_exceptions=True)
 
 if __name__ == "__main__":
     try:

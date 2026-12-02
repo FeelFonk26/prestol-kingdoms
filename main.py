@@ -14,17 +14,17 @@ from middlewares.auth_check import AuthAndDatabaseMiddleware
 from handlers import register_all_routers
 
 async def start_render_health_server() -> None:
-    port_str = os.environ.get("PORT")
+    port_str = settings.PORT
     if not port_str:
         return
 
     try:
         port = int(port_str)
         async def handle_ping(request):
-            return web.Response(text="PikoBot is online and polling! 🚀")
+            return web.Response(text="PRESTOL API online")
 
         app = web.Application(client_max_size=32768)
-        if os.environ.get("ENABLE_PLATFORM_AUTH") == "1":
+        if settings.ENABLE_PLATFORM_AUTH:
             from services.auth_api import register_auth_routes
             register_auth_routes(app)
         app.router.add_get("/", handle_ping)
@@ -36,6 +36,8 @@ async def start_render_health_server() -> None:
         await site.start()
         logger.info(f"Render Web Service port binding detected & listening on port {port}")
     except Exception as e:
+        if settings.ENABLE_PLATFORM_AUTH:
+            raise
         logger.warning(f"Could not bind to Render PORT: {e}")
 
 async def set_default_commands(bot: Bot) -> None:
@@ -83,7 +85,7 @@ async def main() -> None:
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
                 type="web_app",
-                text="Play Piko 🎮",
+                text="👑 Играть",
                 web_app=WebAppInfo(url=settings.MINI_APP_URL)
             )
         )

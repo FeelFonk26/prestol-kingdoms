@@ -1,0 +1,59 @@
+"""Authentication HTTP routes. Mount explicitly on a trusted HTTPS backend."""
+from datetime import datetime, timezone
+from aiohttp import web
+from sqlalchemy.exc import IntegrityError
+from core.database import AsyncSessionLocal
+from core.config import settings
+from services.telegram_auth import verify_telegram_launch
+from services.platform_accounts import resolve_account, claim_verified_auth
+from services.game_sessions import issue_session, authenticate_session, revoke_session
+
+
+def bearer(request):
+    value = request.headers.get("Authorization", "")
+    if not value.startswith("Bearer "):
+        raise ValueError("Missing session")
+    return value[7:]
+
+
+async def telegram_login(request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict) or not isinstance(body.get("initData"), str):
+            raise ValueError("Invalid request")
+        uid, signature, expiry = verify_telegram_launch(body["initData"], settings.BOT_TOKEN)
+        async with AsyncSessionLocal() as db, db.begin():
+            await claim_verified_auth(db, "telegram", signature,
+                datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
+            account = await resolve_account(db, "telegram", uid)
+            token = await issue_session(db, "telegram", uid)
+            account_id = account.id
+    except (ValueError, IntegrityError):
+        return web.json_response({"error": "authentication_failed"}, status=401)
+    return web.json_response({"token": token, "account_id": account_id},
+                             headers={"Cache-Control": "no-store"})
+
+
+async def me(request):
+    try:
+        async with AsyncSessionLocal() as db:
+            record = await authenticate_session(db, bearer(request))
+            return web.json_response({"account_id": record.account_id, "platform": record.platform},
+                                     headers={"Cache-Control": "no-store"})
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401)
+
+
+async def logout(request):
+    try:
+        async with AsyncSessionLocal() as db, db.begin():
+            await revoke_session(db, bearer(request))
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401)
+    return web.Response(status=204)
+
+
+def register_auth_routes(app):
+    app.router.add_post("/api/auth/telegram", telegram_login)
+    app.router.add_get("/api/auth/me", me)
+    app.router.add_post("/api/auth/logout", logout)

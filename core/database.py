@@ -29,7 +29,7 @@ AsyncSessionLocal = async_sessionmaker(
 
 async def init_db() -> None:
     """Initialize database tables."""
-    from database.models import user, base, army, market, battle, group  # Import models to register
+    from database.models import user, base, army, market, battle, group, platform_identity  # Import models to register
     logger.info("Initializing database schema...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

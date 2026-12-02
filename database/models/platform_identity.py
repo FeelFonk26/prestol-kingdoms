@@ -45,3 +45,12 @@ class GameSession(Base):
     platform: Mapped[str] = mapped_column(String(16), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class GameplayReceipt(Base):
+    __tablename__ = "gameplay_receipts"
+    account_id: Mapped[str] = mapped_column(ForeignKey("player_accounts.id"), primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_json: Mapped[str] = mapped_column(String(8192), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)

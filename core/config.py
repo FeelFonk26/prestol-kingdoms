@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     BOT_USERNAME: str = Field(default="Piko_Officialbot", description="Telegram Bot Username")
     MINI_APP_SHORT_NAME: str = Field(default="app", description="BotFather Web App Short Name")
     
+    VK_APP_ID: int = 54935736
+    VK_APP_SECRET: str = ""
+    VK_COMMUNITY_TOKEN: str = ""
+    VK_GROUP_ID: int = 0
+    ENABLE_PLATFORM_AUTH: bool = False
+    PORT: int = 0
+
     # Game Economy Defaults
     STARTING_GOLD: int = 1000
     STARTING_DIAMONDS: int = 25

@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import update
+from sqlalchemy import update, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models.platform_identity import PlayerAccount, PlatformIdentity, LinkChallenge, AuthReplay
@@ -45,6 +45,12 @@ async def issue_link(session: AsyncSession, source_platform: str, source_id: int
     if target_platform not in ("telegram", "vk") or target_platform == source_platform:
         raise ValueError("Invalid target platform")
     account = await resolve_account(session, source_platform, source_id)
+    existing_target = (await session.execute(select(PlatformIdentity).where(
+        PlatformIdentity.account_id == account.id,
+        PlatformIdentity.platform == target_platform
+    ))).scalar_one_or_none()
+    if existing_target is not None:
+        raise ValueError("Target platform already linked")
     token = secrets.token_urlsafe(32)
     session.add(LinkChallenge(token_hash=digest(token), account_id=account.id,
                               target_platform=target_platform, expires_at=now_utc()+timedelta(minutes=5)))
@@ -65,6 +71,12 @@ async def consume_link(session: AsyncSession, token: str, platform: str, externa
     if existing and existing.account_id != challenge.account_id:
         raise ValueError("Existing accounts require manual conflict resolution")
     account = await session.get(PlayerAccount, challenge.account_id)
+    target = (await session.execute(select(PlatformIdentity).where(
+        PlatformIdentity.account_id == account.id,
+        PlatformIdentity.platform == platform
+    ))).scalar_one_or_none()
+    if target is not None and target.external_id != external_id:
+        raise ValueError("Target platform already linked")
     if platform == "telegram" and await session.get(User, external_id):
         if account.legacy_telegram_id not in (None, external_id):
             raise ValueError("Existing character conflict")

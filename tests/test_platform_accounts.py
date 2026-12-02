@@ -55,3 +55,27 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(IntegrityError):
             async with self.sessions() as db, db.begin():
                 await claim_verified_auth(db, "telegram", "signature", expiry)
+
+    async def test_duplicate_target(self):
+        async with self.sessions() as db, db.begin():
+            account = await resolve_account(db, "telegram", 123)
+            first = await issue_link(db, "telegram", 123, "vk")
+            second = await issue_link(db, "telegram", 123, "vk")
+            await consume_link(db, first, "vk", 456)
+            with self.assertRaises(ValueError):
+                await issue_link(db, "telegram", 123, "vk")
+            with self.assertRaises(ValueError):
+                await consume_link(db, second, "vk", 789)
+            self.assertEqual((await resolve_account(db, "vk", 456)).id, account.id)
+
+    async def test_wrong_platform_and_expiry(self):
+        from services.platform_accounts import digest
+        async with self.sessions() as db, db.begin():
+            token = await issue_link(db, "telegram", 123, "vk")
+            with self.assertRaises(ValueError):
+                await consume_link(db, token, "telegram", 789)
+            challenge = await db.get(platform_identity.LinkChallenge, digest(token))
+            challenge.expires_at = now_utc()-timedelta(seconds=1)
+            await db.flush()
+            with self.assertRaises(ValueError):
+                await consume_link(db, token, "vk", 456)

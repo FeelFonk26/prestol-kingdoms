@@ -10,7 +10,7 @@ TROOP_PRICES = {
     "siege": {"cost": 250, "name": "Siege Catapults 🛡️", "power": 50},
 }
 
-async def train_troops(session: AsyncSession, user: User, troop_type: str, amount: int) -> tuple[bool, str]:
+async def train_troops(session: AsyncSession, user: User, troop_type: str, amount: int, *, commit: bool = True) -> tuple[bool, str]:
     if troop_type not in TROOP_PRICES:
         return False, "Invalid troop type! Options: infantry, archer, siege"
     
@@ -37,10 +37,13 @@ async def train_troops(session: AsyncSession, user: User, troop_type: str, amoun
     elif troop_type == "siege":
         army.siege_count += amount
         
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, f"✅ Successfully trained {amount} {TROOP_PRICES[troop_type]['name']} for {total_cost:,} 🪙! Army Power increased to {army.total_attack_power} 💥."
 
-async def upgrade_barracks(session: AsyncSession, user: User) -> tuple[bool, str]:
+async def upgrade_barracks(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
     army = user.army
     cost = army.barracks_level * 2000
     if user.gold_coins < cost:
@@ -49,7 +52,10 @@ async def upgrade_barracks(session: AsyncSession, user: User) -> tuple[bool, str
     user.gold_coins -= cost
     army.barracks_level += 1
     new_capacity = army.barracks_level * 150
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, f"⛺ Barracks upgraded to Level {army.barracks_level}! New maximum troop capacity: {new_capacity} units."
 
 async def get_top_armies(session: AsyncSession, limit: int = 10) -> Sequence[UserArmy]:

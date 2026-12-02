@@ -11,6 +11,7 @@ from services.platform_accounts import resolve_account, claim_verified_auth, con
 from database.models.platform_identity import PlatformIdentity, PlayerAccount
 from database.models.user import User
 from sqlalchemy import select
+from database.crud.user_crud import get_user
 from services.game_sessions import issue_session, authenticate_session, revoke_session
 
 
@@ -125,7 +126,7 @@ async def player_profile(request):
             account = await db.get(PlayerAccount, record.account_id)
             if account is None:
                 raise ValueError("Missing account")
-            player = await db.get(User, account.legacy_telegram_id) if account.legacy_telegram_id is not None else None
+            player = await get_user(db, account.legacy_telegram_id) if account.legacy_telegram_id is not None else None
             if player is None:
                 return web.json_response({"error": "character_not_created"}, status=409,
                                          headers={"Cache-Control": "no-store"})
@@ -134,7 +135,9 @@ async def player_profile(request):
                 "name": player.full_name,
                 "gold": player.gold_coins,
                 "diamonds": player.diamonds,
-                "is_vip": player.is_vip
+                "is_vip": player.is_vip,
+                "army": {k: getattr(player.army, k) for k in ("infantry_count", "archer_count", "siege_count", "barracks_level")},
+                "base": {k: getattr(player.base, k) for k in ("hq_level", "wall_level", "wall_hp", "max_wall_hp", "defense_turret_level", "defense_power", "collector_level")}
             }, headers={"Cache-Control": "no-store"})
     except ValueError:
         return web.json_response({"error": "unauthorized"}, status=401)

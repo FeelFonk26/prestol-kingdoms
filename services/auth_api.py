@@ -137,7 +137,23 @@ async def player_profile(request):
         return web.json_response({"error": "unauthorized"}, status=401)
 
 
+async def gameplay_action(request):
+    from services.gameplay_actions import execute_action
+    try:
+        async with AsyncSessionLocal() as db, db.begin():
+            record = await authenticate_session(db, bearer(request))
+            account_id = record.account_id
+            if db.get_bind().dialect.name != "postgresql":
+                return web.json_response({"error": "transaction_backend_required"}, status=503)
+            body = await request.json()
+            result = await execute_action(db, account_id, body)
+    except (ValueError, IntegrityError):
+        return web.json_response({"error": "action_rejected"}, status=400)
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+
 def register_auth_routes(app):
+    app.router.add_post("/api/player/action", gameplay_action)
     app.router.add_get("/api/player/profile", player_profile)
     app.router.add_post("/api/auth/vk", vk_login)
     app.router.add_post("/api/auth/link", create_link)

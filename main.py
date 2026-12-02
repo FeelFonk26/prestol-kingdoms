@@ -23,7 +23,10 @@ async def start_render_health_server() -> None:
         async def handle_ping(request):
             return web.Response(text="PikoBot is online and polling! 🚀")
 
-        app = web.Application()
+        app = web.Application(client_max_size=32768)
+        if os.environ.get("ENABLE_PLATFORM_AUTH") == "1":
+            from services.auth_api import register_auth_routes
+            register_auth_routes(app)
         app.router.add_get("/", handle_ping)
         app.router.add_get("/health", handle_ping)
 

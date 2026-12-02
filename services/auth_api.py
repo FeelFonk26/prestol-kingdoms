@@ -8,7 +8,8 @@ from core.database import AsyncSessionLocal
 from core.config import settings
 from services.telegram_auth import verify_telegram_launch
 from services.platform_accounts import resolve_account, claim_verified_auth, consume_link, issue_link
-from database.models.platform_identity import PlatformIdentity
+from database.models.platform_identity import PlatformIdentity, PlayerAccount
+from database.models.user import User
 from sqlalchemy import select
 from services.game_sessions import issue_session, authenticate_session, revoke_session
 
@@ -114,7 +115,30 @@ async def vk_login(request):
                              headers={"Cache-Control": "no-store"})
 
 
+async def player_profile(request):
+    try:
+        async with AsyncSessionLocal() as db:
+            record = await authenticate_session(db, bearer(request))
+            account = await db.get(PlayerAccount, record.account_id)
+            if account is None:
+                raise ValueError("Missing account")
+            player = await db.get(User, account.legacy_telegram_id) if account.legacy_telegram_id is not None else None
+            if player is None:
+                return web.json_response({"error": "character_not_created"}, status=409,
+                                         headers={"Cache-Control": "no-store"})
+            return web.json_response({
+                "account_id": account.id,
+                "name": player.full_name,
+                "gold": player.gold_coins,
+                "diamonds": player.diamonds,
+                "is_vip": player.is_vip
+            }, headers={"Cache-Control": "no-store"})
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401)
+
+
 def register_auth_routes(app):
+    app.router.add_get("/api/player/profile", player_profile)
     app.router.add_post("/api/auth/vk", vk_login)
     app.router.add_post("/api/auth/link", create_link)
     app.router.add_post("/api/auth/link/telegram", link_telegram)

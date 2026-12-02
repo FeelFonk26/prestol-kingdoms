@@ -4,6 +4,7 @@ from sqlalchemy import select, desc
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, MarketItem
+from database.crud.army_crud import lock_players
 
 ALLOWED_ITEM_TYPES = {
     "SHIELD": "🛡️ 12-Hour Base Shield",
@@ -30,42 +31,9 @@ async def create_market_listing(
     currency: str,
     price: int
 ) -> tuple[bool, str]:
-    item_type = item_type.upper()
-    currency = currency.upper()
+    # No owned-item inventory exists yet. Never mint goods through listings.
+    return False, "Продажа временно недоступна: требуется подтверждение владения предметом."
 
-    if item_type not in ALLOWED_ITEM_TYPES:
-        types_str = ", ".join([f"`{k}`" for k in ALLOWED_ITEM_TYPES.keys()])
-        return False, f"Invalid item type! Available items: {types_str}"
-
-    if currency not in ["GOLD", "DIAMOND"]:
-        return False, "Currency must be either `GOLD` or `DIAMOND`."
-
-    if price <= 0 or price > 10_000_000:
-        return False, "Price must be between 1 and 10,000,000."
-
-    # VIP check for Diamond selling
-    if currency == "DIAMOND" and not user.is_vip:
-        return False, (
-            "🔒 **VIP Feature Locked!**\n"
-            "Selling items for **Piko Diamonds 💎** is exclusive to **Piko VIP Members**.\n"
-            "Upgrade your membership using `/vip` or sell using `GOLD` 🪙!"
-        )
-
-    listing = MarketItem(
-        seller_id=user.telegram_id,
-        item_name=ALLOWED_ITEM_TYPES[item_type],
-        item_type=item_type,
-        quantity=1,
-        currency=currency,
-        price=price,
-        is_active=True,
-        created_at=datetime.utcnow()
-    )
-    session.add(listing)
-    await session.commit()
-    
-    curr_emoji = "💎" if currency == "DIAMOND" else "🪙"
-    return True, f"🏪 Listed **{ALLOWED_ITEM_TYPES[item_type]}** on Marketplace for **{price:,} {curr_emoji}** (Listing ID: `#{listing.id}`)!"
 
 async def buy_market_item(session: AsyncSession, buyer: User, listing_id: int) -> tuple[bool, str]:
     stmt = (
@@ -73,6 +41,9 @@ async def buy_market_item(session: AsyncSession, buyer: User, listing_id: int) -
         .options(selectinload(MarketItem.seller))
         .where(MarketItem.id == listing_id, MarketItem.is_active == True)
     )
+    if session.get_bind().dialect.name != "postgresql":
+        return False, "Для безопасной торговли требуется PostgreSQL."
+    stmt = stmt.execution_options(populate_existing=True).with_for_update()
     res = await session.execute(stmt)
     item = res.scalar_one_or_none()
     
@@ -82,39 +53,7 @@ async def buy_market_item(session: AsyncSession, buyer: User, listing_id: int) -
     if item.seller_id == buyer.telegram_id:
         return False, "You cannot buy your own listed item!"
     
-    seller = item.seller
-    # Verify balance
-    if item.currency == "DIAMOND":
-        if buyer.diamonds < item.price:
-            return False, f"Insufficient Diamonds! You need {item.price:,} 💎 (You have: {buyer.diamonds:,} 💎)."
-        buyer.diamonds -= item.price
-        if seller:
-            seller.diamonds += item.price
-    else:
-        if buyer.gold_coins < item.price:
-            return False, f"Insufficient Gold! You need {item.price:,} 🪙 (You have: {buyer.gold_coins:,} 🪙)."
-        buyer.gold_coins -= item.price
-        if seller:
-            seller.gold_coins += item.price
-
-    # Apply item effect to buyer
-    effect_msg = ""
-    if item.item_type == "SHIELD":
-        now = datetime.utcnow()
-        current = buyer.base.shield_until if buyer.base.shield_until and buyer.base.shield_until > now else now
-        buyer.base.shield_until = current + timedelta(hours=12)
-        effect_msg = "🛡️ Base Shield extended by 12 hours!"
-    elif item.item_type == "TROOP_CRATE":
-        buyer.army.infantry_count += 100
-        buyer.army.archer_count += 50
-        effect_msg = "⚔️ Crate Opened: +100 Infantry and +50 Archers added to your army!"
-    elif item.item_type == "WALL_REPAIR":
-        buyer.base.wall_hp = min(buyer.base.max_wall_hp + 500, buyer.base.wall_hp + 500)
-        effect_msg = "🧱 Wall reinforced with +500 HP!"
-    elif item.item_type == "RESOURCE_PACK":
-        buyer.gold_coins += 25000
-        effect_msg = "💰 Vault filled with +25,000 Gold Coins!"
-
-    item.is_active = False
-    await session.commit()
-    return True, f"🎉 Successfully bought **{item.item_name}** for {item.price:,} {item.currency}!\n{effect_msg}"
+    if item.seller is None or item.price <= 0 or item.currency not in ("GOLD", "DIAMOND"):
+        return False, "Некорректное предложение."
+    # Legacy listings have no ownership proof or escrow. Do not redeem them.
+    return False, "Предложение не подтверждено инвентарём."

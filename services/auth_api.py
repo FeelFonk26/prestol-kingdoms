@@ -5,7 +5,9 @@ from sqlalchemy.exc import IntegrityError
 from core.database import AsyncSessionLocal
 from core.config import settings
 from services.telegram_auth import verify_telegram_launch
-from services.platform_accounts import resolve_account, claim_verified_auth
+from services.platform_accounts import resolve_account, claim_verified_auth, consume_link, issue_link
+from database.models.platform_identity import PlatformIdentity
+from sqlalchemy import select
 from services.game_sessions import issue_session, authenticate_session, revoke_session
 
 
@@ -53,7 +55,42 @@ async def logout(request):
     return web.Response(status=204)
 
 
+async def create_link(request):
+    try:
+        async with AsyncSessionLocal() as db, db.begin():
+            record = await authenticate_session(db, bearer(request))
+            identity = (await db.execute(select(PlatformIdentity).where(
+                PlatformIdentity.account_id == record.account_id,
+                PlatformIdentity.platform == record.platform
+            ))).scalar_one()
+            target = "vk" if record.platform == "telegram" else "telegram"
+            token = await issue_link(db, record.platform, identity.external_id, target)
+    except (ValueError, IntegrityError):
+        return web.json_response({"error": "link_failed"}, status=400)
+    return web.json_response({"link_token": token, "target_platform": target},
+                             headers={"Cache-Control": "no-store"})
+
+
+async def link_telegram(request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict) or not isinstance(body.get("initData"), str):
+            raise ValueError("Invalid request")
+        uid, signature, expiry = verify_telegram_launch(body["initData"], settings.BOT_TOKEN)
+        async with AsyncSessionLocal() as db, db.begin():
+            await claim_verified_auth(db, "telegram", signature,
+                datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
+            account_id = await consume_link(db, body.get("link_token"), "telegram", uid)
+            token = await issue_session(db, "telegram", uid)
+    except (ValueError, IntegrityError):
+        return web.json_response({"error": "link_failed"}, status=400)
+    return web.json_response({"token": token, "account_id": account_id},
+                             headers={"Cache-Control": "no-store"})
+
+
 def register_auth_routes(app):
+    app.router.add_post("/api/auth/link", create_link)
+    app.router.add_post("/api/auth/link/telegram", link_telegram)
     app.router.add_post("/api/auth/telegram", telegram_login)
     app.router.add_get("/api/auth/me", me)
     app.router.add_post("/api/auth/logout", logout)

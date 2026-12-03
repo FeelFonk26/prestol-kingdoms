@@ -31,7 +31,8 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
     async def test_scripts_and_components_are_served(self):
         for path in ("/platform-auth.js", "/shared-game.js",
                      "/style.css", "/components/citadel.html",
-                     "/components/barracks.html"):
+                     "/components/barracks.html", "/components/citadel-ru.html",
+                     "/components/barracks-ru.html"):
             with self.subTest(path=path):
                 response = await self.client.get(path)
                 self.assertEqual(response.status, 200)
@@ -41,3 +42,17 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(path=path):
                 response = await self.client.get(path)
                 self.assertIn(response.status, (403, 404))
+
+    async def test_russian_game_cards_keep_server_action_element_ids(self):
+        for name, needed_id, translation in (
+            ("citadel-ru", 'id="btn-collect-mine"', "Золотая шахта"),
+            ("barracks-ru", 'id="btn-upgrade-barracks"', "Найм войск"),
+        ):
+            response = await self.client.get("/components/" + name + ".html")
+            self.assertEqual(response.status, 200)
+            component = await response.text()
+            self.assertIn(needed_id, component)
+            self.assertIn(translation, component)
+        response = await self.client.get("/shared-game.js")
+        script = await response.text()
+        self.assertIn("components/'+name+'-ru.html", script)

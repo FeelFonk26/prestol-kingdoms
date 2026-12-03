@@ -5,6 +5,7 @@ from VK community Long Poll or Telegram updates, and owns the DB transaction.
 This module is additive until the bots are safely switched to one PostgreSQL.
 """
 from dataclasses import dataclass
+from sqlalchemy import select
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -113,14 +114,7 @@ async def confirm_link_from_chat(
 
     Caller runs this in one DB transaction; failures must roll it back.
     """
-    await preview_link_from_chat(db, token, target_platform, target_id)
-    account_id = await consume_link(db, token, target_platform, target_id)
-    account = await db.get(PlayerAccount, account_id)
-    key = await ensure_character(db, account, target_platform, target_id)
-    player = await get_user(db, key)
-    if not player:
-        raise ValueError("Linked player missing")
-    return EntryState("ready", player.full_name, account_id)
+    raise ValueError("Source owner approval is required")
 
 
 async def stage_link_from_chat(
@@ -154,6 +148,24 @@ async def confirm_staged_link_from_chat(
     A caller must derive platform/ID from the authenticated VK/TG bot update,
     and commit this function and the pending deletion as one transaction.
     """
+    raise ValueError("Source owner approval is required")
+
+
+async def approve_link_from_source(db: AsyncSession, source_platform: str, source_id: int,
+                                   target_id: int) -> EntryState:
+    """Source owner explicitly selects the destination identity in private chat."""
+    validate_identity(source_platform, source_id)
+    target_platform = "vk" if source_platform == "telegram" else "telegram"
+    validate_identity(target_platform, target_id)
+    source = await db.get(PlatformIdentity, (source_platform, source_id))
+    pending = (await db.execute(select(ChatLinkPending).where(
+        ChatLinkPending.platform == target_platform,
+        ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
+    if source is None or pending is None:
+        raise ValueError("No pending request")
+    challenge = await db.get(LinkChallenge, pending.token_hash)
+    if challenge is None or challenge.account_id != source.account_id:
+        raise ValueError("Request belongs to another owner")
     validate_identity(target_platform, target_id)
     pending = await db.get(ChatLinkPending, (target_platform, target_id))
     if not pending or pending.expires_at <= now_utc():

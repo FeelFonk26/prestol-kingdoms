@@ -19,6 +19,55 @@ class BotOnlyModeTests(unittest.IsolatedAsyncioTestCase):
             site.assert_not_called()
 
 
+class ProductionWorldSafetyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_production_checks_world_and_schema_before_any_ddl_or_http(self):
+        calls = []
+        async def connection_check(*args):
+            calls.append("world")
+        async def schema_check(*args):
+            calls.append("schema")
+        async def no_http(*args):
+            calls.append("http")
+            raise RuntimeError("test-stopped-before-serving")
+        with patch.object(main.settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(main.settings, "ENVIRONMENT", "production"), \
+             patch.object(main.settings, "API_ONLY", True), \
+             patch.object(main.settings, "BOT_ONLY", False), \
+             patch.object(main.settings, "EXPECTED_WORLD_ID",
+                          "b738d752-0482-46c1-ade0-52d4a5cced6b"), \
+             patch("services.deployment_checks.validate_deployment"), \
+             patch("services.deployment_checks.validate_world_connection",
+                   side_effect=connection_check), \
+             patch("services.deployment_checks.validate_world_schema",
+                   side_effect=schema_check), \
+             patch.object(main, "init_db", new_callable=AsyncMock) as init, \
+             patch.object(main, "start_render_health_server",
+                          side_effect=no_http), \
+             patch.object(main, "Bot") as bot:
+            with self.assertRaisesRegex(RuntimeError, "test-stopped"):
+                await main.main()
+        self.assertEqual(calls, ["world", "schema", "http"])
+        init.assert_not_awaited()
+        bot.assert_not_called()
+
+    async def test_refused_wrong_world_never_runs_schema_or_init(self):
+        with patch.object(main.settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(main.settings, "ENVIRONMENT", "production"), \
+             patch.object(main.settings, "API_ONLY", True), \
+             patch.object(main.settings, "BOT_ONLY", False), \
+             patch("services.deployment_checks.validate_deployment"), \
+             patch("services.deployment_checks.validate_world_connection",
+                   side_effect=RuntimeError("not approved")), \
+             patch("services.deployment_checks.validate_world_schema") as schema, \
+             patch.object(main, "init_db", new_callable=AsyncMock) as init, \
+             patch.object(main, "start_render_health_server", new_callable=AsyncMock) as serve:
+            with self.assertRaisesRegex(RuntimeError, "not approved"):
+                await main.main()
+        init.assert_not_awaited()
+        serve.assert_not_awaited()
+        schema.assert_not_called()
+
+
 class APIOnlyModeTests(unittest.IsolatedAsyncioTestCase):
     async def test_pilot_starts_http_only_and_cleans_up(self):
         runner = MagicMock()

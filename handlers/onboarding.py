@@ -18,7 +18,7 @@ from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     EntryState, entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
-    approve_link_from_source,
+    approve_link_from_source, owner_requests,
 )
 from services.platform_accounts import AccountConflict
 
@@ -32,6 +32,7 @@ def keyboard(state: EntryState) -> InlineKeyboardMarkup:
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="👑 Продолжить игру",
                                   web_app=WebAppInfo(url=settings.MINI_APP_URL))],
+            [InlineKeyboardButton(text="Запросы привязки", callback_data="onb:requests")],
             [InlineKeyboardButton(text="🔗 Привязать ВКонтакте",
                                   callback_data="onb:issue")],
         ])
@@ -93,7 +94,7 @@ async def send_entry(message: Message, argument: str = "") -> None:
             f"Найден персонаж: <b>{html.escape(preview.name or 'Воин')}</b>.\n"
             "Привязать его к текущему Telegram-аккаунту?",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="✅ Подтвердить", callback_data="onb:confirm")],
+                [InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"onb:confirm:{preview.request_ref}")],
                 [InlineKeyboardButton(text="❌ Отмена", callback_data="onb:cancel")],
             ]), parse_mode="HTML"
         )
@@ -163,10 +164,10 @@ async def onboarding_callback(call: CallbackQuery):
                     [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")]
                 ])
             )
-        elif action == "confirm":
+        elif action.startswith("confirm:"):
             async with AsyncSessionLocal() as db, db.begin():
-                state = await confirm_staged_link_from_chat(db, "telegram", uid)
-            await _reply(call, f"Запрос ожидает владельца. В исходном боте отправь /approve {uid}.")
+                state = await confirm_staged_link_from_chat(db, "telegram", uid, action.split(":")[1])
+            await _reply(call, "Запрос отправлен. Открой исходный бот и выбери «Запросы привязки».")
         elif action == "cancel":
             async with AsyncSessionLocal() as db, db.begin():
                 await cancel_staged_link_from_chat(db, "telegram", uid)
@@ -174,6 +175,17 @@ async def onboarding_callback(call: CallbackQuery):
                          InlineKeyboardMarkup(inline_keyboard=[
                              [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")]
                          ]))
+        elif action == "requests":
+            async with AsyncSessionLocal() as db:
+                requests = await owner_requests(db, "telegram", uid)
+            buttons = [[InlineKeyboardButton(text=f"Разрешить VK {target}", callback_data=f"onb:allow:{target}:{ref}")] for target, ref in requests[:10]]
+            buttons.append([InlineKeyboardButton(text="Назад", callback_data="onb:menu")])
+            await _reply(call, "Запросы привязки" if requests else "Нет активных запросов.", InlineKeyboardMarkup(inline_keyboard=buttons))
+        elif action.startswith("allow:"):
+            _, target, ref = action.split(":")
+            async with AsyncSessionLocal() as db, db.begin():
+                state = await approve_link_from_source(db, "telegram", uid, int(target), ref)
+            await _reply(call, "Аккаунты связаны!", keyboard(state))
         elif action == "menu":
             async with AsyncSessionLocal() as db:
                 state = await entry_state(db, "telegram", uid)
@@ -185,15 +197,3 @@ async def onboarding_callback(call: CallbackQuery):
         await _reply(call, "⚠️ Действие не выполнено. Код мог устареть или "
                      "аккаунт уже привязан. Открой /start и попробуй снова.")
 
-
-@router.message(Command("approve"), F.chat.type == "private")
-async def approve_owner(message: Message, command: CommandObject):
-    if not settings.ENABLE_PLATFORM_AUTH:
-        return
-    try:
-        target = int(command.args or "")
-        async with AsyncSessionLocal() as db, db.begin():
-            state = await approve_link_from_source(db, "telegram", message.from_user.id, target)
-        await message.answer("✅ Аккаунты связаны.", reply_markup=keyboard(state))
-    except (ValueError, IntegrityError):
-        await message.answer("Запрос недействителен или конфликтует с существующим персонажем.")

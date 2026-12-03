@@ -15,9 +15,18 @@ from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
     preview_link_from_chat, confirm_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat,
-    cancel_staged_link_from_chat,
+    cancel_staged_link_from_chat, approve_link_from_source,
+    owner_requests, reject_owner_request,
 )
 from services.platform_accounts import AccountConflict
+
+
+async def link_two_way(db, token, target_platform, target_id, source_platform, source_id):
+    """Never create a target identity until BOTH authenticated chats approve."""
+    preview = await stage_link_from_chat(db, token, target_platform, target_id)
+    waiting = await confirm_staged_link_from_chat(db, target_platform, target_id, preview.request_ref)
+    assert waiting.status == "awaiting_owner"
+    return await approve_link_from_source(db, source_platform, source_id, target_id, preview.request_ref)
 
 
 class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
@@ -84,7 +93,7 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             preview = await preview_link_from_chat(db, code, "telegram", 101)
             self.assertEqual(preview.account_id, source.account_id)
             self.assertEqual((await entry_state(db, "telegram", 101)).status, "new")
-            final = await confirm_link_from_chat(db, code, "telegram", 101)
+            final = await link_two_way(db, code, "telegram", 101, "vk", 201)
             self.assertEqual(final.account_id, source.account_id)
             self.assertEqual((await entry_state(db, "telegram", 101)).status, "ready")
             self.assertEqual((await db.execute(
@@ -100,7 +109,7 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             original.gold_coins = 9001
             code, target = await issue_link_from_chat(db, "telegram", 101)
             self.assertEqual(target, "vk")
-            final = await confirm_link_from_chat(db, code, "vk", 201)
+            final = await link_two_way(db, code, "vk", 201, "telegram", 101)
             self.assertEqual(final.account_id, source.account_id)
             self.assertEqual((await entry_state(db, "vk", 201)).status, "ready")
             self.assertEqual((await db.get(user.User, 101)).gold_coins, 9001)
@@ -153,12 +162,16 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             preview = await stage_link_from_chat(db, token, "telegram", 601)
             self.assertEqual(preview.account_id, vk.account_id)
             self.assertEqual((await entry_state(db, "telegram", 601)).status, "new")
-            confirmed = await confirm_staged_link_from_chat(db, "telegram", 601)
+            waiting = await confirm_staged_link_from_chat(db, "telegram", 601, preview.request_ref)
+            self.assertEqual(waiting.status, "awaiting_owner")
+            self.assertEqual((await entry_state(db, "telegram", 601)).status, "new")
+            self.assertIn((601, preview.request_ref), await owner_requests(db, "vk", 501))
+            confirmed = await approve_link_from_source(db, "vk", 501, 601, preview.request_ref)
             self.assertEqual(confirmed.account_id, vk.account_id)
             self.assertEqual((await entry_state(db, "vk", 501)).account_id, vk.account_id)
             self.assertEqual((await entry_state(db, "telegram", 601)).account_id, vk.account_id)
             with self.assertRaises(ValueError):
-                await confirm_staged_link_from_chat(db, "telegram", 601)
+                await confirm_staged_link_from_chat(db, "telegram", 601, preview.request_ref)
 
     async def test_telegram_first_chat_confirmation_in_vk(self):
         async with self.sessions() as db, db.begin():
@@ -168,7 +181,9 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             preview = await stage_link_from_chat(db, token, "vk", 501)
             self.assertEqual(preview.account_id, tg.account_id)
             self.assertEqual((await entry_state(db, "vk", 501)).status, "new")
-            confirmed = await confirm_staged_link_from_chat(db, "vk", 501)
+            waiting = await confirm_staged_link_from_chat(db, "vk", 501, preview.request_ref)
+            self.assertEqual(waiting.status, "awaiting_owner")
+            confirmed = await approve_link_from_source(db, "telegram", 601, 501, preview.request_ref)
             self.assertEqual(confirmed.account_id, tg.account_id)
             self.assertEqual((await entry_state(db, "vk", 501)).status, "ready")
 
@@ -179,26 +194,27 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db, db.begin():
             await create_from_chat(db, "telegram", 601)
             token, _ = await issue_link_from_chat(db, "telegram", 601)
-            await stage_link_from_chat(db, token, "vk", 501)
-            await cancel_staged_link_from_chat(db, "vk", 501)
+            pending = await stage_link_from_chat(db, token, "vk", 501)
+            await cancel_staged_link_from_chat(db, "vk", 501, pending.request_ref)
             with self.assertRaises(ValueError):
-                await confirm_staged_link_from_chat(db, "vk", 501)
-            await stage_link_from_chat(db, token, "vk", 501)
+                await confirm_staged_link_from_chat(db, "vk", 501, pending.request_ref)
+            pending = await stage_link_from_chat(db, token, "vk", 501)
             challenge = await db.get(LinkChallenge, digest(token))
             challenge.expires_at = now_utc() - timedelta(seconds=1)
             await db.flush()
             with self.assertRaises(ValueError):
-                await confirm_staged_link_from_chat(db, "vk", 501)
+                await confirm_staged_link_from_chat(db, "vk", 501, pending.request_ref)
             self.assertEqual((await entry_state(db, "vk", 501)).status, "new")
 
     async def test_conflict_created_between_preview_and_confirmation(self):
         async with self.sessions() as db, db.begin():
             await create_from_chat(db, "telegram", 601)
             token, _ = await issue_link_from_chat(db, "telegram", 601)
-            await stage_link_from_chat(db, token, "vk", 501)
+            pending = await stage_link_from_chat(db, token, "vk", 501)
+            await confirm_staged_link_from_chat(db, "vk", 501, pending.request_ref)
             created = await create_from_chat(db, "vk", 501)
             with self.assertRaises(AccountConflict):
-                await confirm_staged_link_from_chat(db, "vk", 501)
+                await approve_link_from_source(db, "telegram", 601, 501, pending.request_ref)
             self.assertEqual(
                 (await entry_state(db, "vk", 501)).account_id,
                 created.account_id,
@@ -215,3 +231,42 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             restored = await create_from_chat(db, "vk", 501)
             self.assertEqual(restored.account_id, account.id)
             self.assertEqual((await entry_state(db, "vk", 501)).status, "ready")
+
+    async def test_no_direct_one_click_link_and_wrong_owner_denied(self):
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 101)
+            await create_from_chat(db, "telegram", 102)
+            code, _ = await issue_link_from_chat(db, "telegram", 101)
+            with self.assertRaisesRegex(ValueError, "Source owner approval"):
+                await confirm_link_from_chat(db, code, "vk", 201)
+            pending = await stage_link_from_chat(db, code, "vk", 201)
+            with self.assertRaises(ValueError):
+                await confirm_staged_link_from_chat(db, "vk", 201, "wrong-reference")
+            with self.assertRaises(ValueError):
+                await approve_link_from_source(db, "telegram", 101, 201, pending.request_ref)
+            await confirm_staged_link_from_chat(db, "vk", 201, pending.request_ref)
+            with self.assertRaises(ValueError):
+                await approve_link_from_source(db, "telegram", 102, 201, pending.request_ref)
+            self.assertEqual((await entry_state(db, "vk", 201)).status, "new")
+            await approve_link_from_source(db, "telegram", 101, 201, pending.request_ref)
+            self.assertEqual((await entry_state(db, "vk", 201)).status, "ready")
+            with self.assertRaises(ValueError):
+                await approve_link_from_source(db, "telegram", 101, 201, pending.request_ref)
+
+    async def test_owner_rejection_and_stale_cancel_do_not_link(self):
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "vk", 501)
+            code1, _ = await issue_link_from_chat(db, "vk", 501)
+            first = await stage_link_from_chat(db, code1, "telegram", 601)
+            code2, _ = await issue_link_from_chat(db, "vk", 501)
+            second = await stage_link_from_chat(db, code2, "telegram", 601)
+            with self.assertRaises(ValueError):
+                await cancel_staged_link_from_chat(db, "telegram", 601, first.request_ref)
+            with self.assertRaises(ValueError):
+                await confirm_staged_link_from_chat(db, "telegram", 601, first.request_ref)
+            await confirm_staged_link_from_chat(db, "telegram", 601, second.request_ref)
+            await reject_owner_request(db, "vk", 501, 601, second.request_ref)
+            self.assertEqual((await entry_state(db, "telegram", 601)).status, "new")
+            self.assertEqual(await owner_requests(db, "vk", 501), [])
+            with self.assertRaises(ValueError):
+                await approve_link_from_source(db, "vk", 501, 601, second.request_ref)

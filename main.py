@@ -27,6 +27,11 @@ async def start_render_health_server() -> web.AppRunner | None:
         async def handle_ping(request):
             return web.Response(text="PRESTOL API online")
 
+        async def legacy_api_health(request):
+            # Keep the existing /api/health contract when the old API is retired.
+            return web.json_response({"status": "ok", "service": "prestol-api"},
+                                     headers={"Cache-Control": "no-store"})
+
         app = web.Application(client_max_size=32768)
         if settings.ENABLE_PLATFORM_AUTH:
             from services.auth_api import register_auth_routes
@@ -35,6 +40,7 @@ async def start_render_health_server() -> web.AppRunner | None:
             register_game_routes(app)
         app.router.add_get("/", handle_ping)
         app.router.add_get("/health", handle_ping)
+        app.router.add_get("/api/health", legacy_api_health)
 
         runner = web.AppRunner(app)
         await runner.setup()

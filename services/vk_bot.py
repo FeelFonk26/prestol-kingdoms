@@ -290,11 +290,11 @@ async def handle_platform_message(http, message, uid, content):
                 for item in listings
             ]
             body = (
-                "🏪 Рынок королевств — общий для ТГ и ВК.\\n\\n"
-                "Мои предметы:\\n" + ("\\n".join(stock_lines) if stock_lines else "Пока нет") +
-                "\\n\\nОбъявления:\\n" + ("\\n".join(listing_lines) if listing_lines else "Пока нет") +
-                "\\n\\nВыставить: /sell SHIELD 100 GOLD\\n"
-                "Купить: /buy 123\\nСнять своё: /cancel_sell 123\\n"
+                "🏪 Рынок королевств — общий для ТГ и ВК.\n\n"
+                "Мои предметы:\n" + ("\n".join(stock_lines) if stock_lines else "Пока нет") +
+                "\n\nОбъявления:\n" + ("\n".join(listing_lines) if listing_lines else "Пока нет") +
+                "\n\nВыставить: /sell SHIELD 100 GOLD\n"
+                "Купить: /buy 123\nСнять своё: /cancel_sell 123\n"
                 "Или открой Mini App для удобной торговли."
             )
             buttons = []

@@ -4,6 +4,14 @@ import json
 import secrets
 import hashlib
 import aiohttp
+import re
+from sqlalchemy.exc import IntegrityError
+from core.database import AsyncSessionLocal
+from services.chat_onboarding import (
+    entry_state, create_from_chat, issue_link_from_chat,
+    stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
+)
+from services.platform_accounts import AccountConflict
 from core.config import settings
 from core.logger import logger
 
@@ -28,14 +36,166 @@ def reply_random_id(uid, message):
     return secrets.randbelow(2147483646) + 1
 
 
+
+# Keyboard labels are fixed bot-authored commands; the sender identity always
+# comes from a trusted private VK Long Poll update, never from payload/text IDs.
+VK_CREATE = "⚔️ Создать персонажа"
+VK_CONTINUE = "🏰 Продолжить моего персонажа"
+VK_EXISTING = "🔗 У меня уже есть персонаж"
+VK_LINK_TG = "🔗 Привязать Telegram"
+VK_CONFIRM = "✅ Подтвердить привязку"
+VK_CANCEL = "❌ Отмена"
+VK_MENU = "↩️ В меню"
+VK_CODE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+
+
+def _text_button(label, *, color="primary"):
+    return {"action": {"type": "text", "label": label}, "color": color}
+
+
+def _url_button(label, url):
+    return {"action": {"type": "open_link", "label": label, "link": url}}
+
+
+def _keyboard(*rows):
+    return json.dumps(
+        {"inline": True, "buttons": [[button] for button in rows]},
+        ensure_ascii=False
+    )
+
+
+def _menu(state):
+    if state.status == "ready":
+        return (
+            f"👑 С возвращением, {state.name or 'воин'}!\n"
+            "Твоё королевство готово. Играй или привяжи Telegram.",
+            _keyboard(
+                _url_button("🎮 Продолжить игру", f"https://vk.com/app{settings.VK_APP_ID}"),
+                _text_button(VK_LINK_TG),
+            )
+        )
+    if state.status == "legacy":
+        return (
+            f"👑 Мы нашли твоего персонажа, {state.name or 'воин'}!\n"
+            "Продолжи, чтобы вернуть доступ без потери ресурсов.",
+            _keyboard(_text_button(VK_CONTINUE), _text_button(VK_EXISTING))
+        )
+    if state.status == "incomplete":
+        return (
+            "👑 Учётная запись есть, но персонаж ещё не создан.\n"
+            "Продолжи только если хочешь создать нового героя.",
+            _keyboard(_text_button(VK_CONTINUE), _text_button(VK_EXISTING))
+        )
+    return (
+        "👑 ПРЕСТОЛ | Война королевств\n\n"
+        "Построй крепость, собери армию и завоюй престол.\n"
+        "Один персонаж — общий прогресс ВК и Telegram.\n\n"
+        "Как начнём?",
+        _keyboard(_text_button(VK_CREATE), _text_button(VK_EXISTING))
+    )
+
+
+async def _send_vk(http, uid, message, text, keyboard):
+    await vk_call(
+        http, "messages.send", peer_id=uid,
+        random_id=reply_random_id(uid, message), message=text, keyboard=keyboard
+    )
+
+
+async def handle_platform_message(http, message, uid, content):
+    """All account operations are transactional on a SINGLE shared PostgreSQL.
+
+    Never use this mode with the original live SQLite game still active.
+    """
+    words = content.strip()
+    normal = words.casefold()
+    start = {"/start", "start", "начать", "играть", "меню", "помощь", "/help", VK_MENU.casefold()}
+    try:
+        if normal in start:
+            async with AsyncSessionLocal() as db:
+                state = await entry_state(db, "vk", uid)
+            body, keyboard = _menu(state)
+        elif words in (VK_CREATE, VK_CONTINUE):
+            async with AsyncSessionLocal() as db, db.begin():
+                state = await create_from_chat(db, "vk", uid)
+            body, keyboard = _menu(state)
+            body = "✅ Персонаж готов!\n\n" + body
+        elif words == VK_EXISTING:
+            body = (
+                "🔗 Уже играешь в Telegram?\n\n"
+                "Открой @PrestolKingdomsBot в Telegram, выбери "
+                "«Привязать ВКонтакте» и получи одноразовый код.\n"
+                "Вернись в этот чат и отправь код одним сообщением.\n"
+                "Если герой создан во ВК, нажми «В меню» и выбери «Привязать Telegram»."
+            )
+            keyboard = _keyboard(
+                _url_button("📲 Открыть Telegram", "https://t.me/PrestolKingdomsBot"),
+                _text_button(VK_MENU, color="secondary"),
+            )
+        elif words == VK_LINK_TG:
+            async with AsyncSessionLocal() as db, db.begin():
+                token, target = await issue_link_from_chat(db, "vk", uid)
+            if target != "telegram":
+                raise ValueError("Unexpected target")
+            url = f"https://t.me/{settings.BOT_USERNAME}?start=bind_{token}"
+            body = (
+                "🔗 Привязка Telegram\n\n"
+                "Нажми кнопку ниже и подтверди вход в Telegram-боте.\n"
+                "Тот же персонаж и весь прогресс останутся общими.\n"
+                "Ссылка одноразовая и действует 5 минут. Не передавай её другим."
+            )
+            keyboard = _keyboard(
+                _url_button("📲 Подключить Telegram", url),
+                _text_button(VK_MENU, color="secondary"),
+            )
+        elif VK_CODE.fullmatch(words):
+            async with AsyncSessionLocal() as db, db.begin():
+                preview = await stage_link_from_chat(db, words, "vk", uid)
+            body = (
+                "🏰 Персонаж найден!\n\n"
+                f"👑 {preview.name or 'Воин'}\n\n"
+                "Привязать этого героя из Telegram к текущему ВКонтакте?"
+            )
+            keyboard = _keyboard(
+                _text_button(VK_CONFIRM),
+                _text_button(VK_CANCEL, color="negative"),
+            )
+        elif words == VK_CONFIRM:
+            async with AsyncSessionLocal() as db, db.begin():
+                state = await confirm_staged_link_from_chat(db, "vk", uid)
+            body, keyboard = _menu(state)
+            body = "✅ Telegram и ВКонтакте связаны!\n\n" + body
+        elif words == VK_CANCEL:
+            async with AsyncSessionLocal() as db, db.begin():
+                await cancel_staged_link_from_chat(db, "vk", uid)
+            body = "Привязка отменена. Прогресс не изменён."
+            keyboard = _keyboard(_text_button(VK_MENU))
+        else:
+            return
+    except AccountConflict:
+        body = ("⚠️ На разных платформах уже существуют два персонажа. "
+                "Автоматическое объединение может уничтожить прогресс, "
+                "поэтому ничего не изменено.")
+        keyboard = _keyboard(_text_button(VK_MENU))
+    except (ValueError, IntegrityError):
+        body = ("⚠️ Действие не выполнено. Код мог истечь или аккаунт уже связан. "
+                "Начни заново через меню.")
+        keyboard = _keyboard(_text_button(VK_MENU))
+    await _send_vk(http, uid, message, body, keyboard)
+
+
 async def handle_message(http, message):
     uid = message.get("from_id")
     if type(uid) is not int or uid <= 0 or message.get("peer_id") != uid or message.get("out"):
         return
-    # Respond to explicit entry commands only; VK delivers every private message here.
-    # Otherwise normal player messages would trigger repeated welcome spam.
+    # VK delivers all private messages; only explicit onboarding actions
+    # should cause a reply. Never register a user on the initial "Начать".
     text = message.get("text", "")
-    if not isinstance(text, str) or text.strip().casefold() not in (
+    if not isinstance(text, str):
+        return
+    if settings.ENABLE_PLATFORM_AUTH:
+        return await handle_platform_message(http, message, uid, text)
+    if text.strip().casefold() not in (
         "/start", "start", "начать", "играть", "меню", "помощь", "/help"
     ):
         return

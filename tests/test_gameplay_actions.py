@@ -127,6 +127,10 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
                 army=army.UserArmy(), base=base.UserBase()))
             await db.flush()
             target = (await resolve_account(db, "telegram", 778)).id
+            db.add(user.User(telegram_id=779, full_name="Вторая цель",
+                army=army.UserArmy(), base=base.UserBase()))
+            await db.flush()
+            second_target = (await resolve_account(db, "telegram", 779)).id
         key = str(uuid4())
         async with self.sessions() as db, db.begin():
             for other in (self.account, "not-an-uuid", str(uuid4())):
@@ -140,7 +144,7 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "Request ID conflict"):
                 await execute_action(db, self.account,
                     {"request_id": key, "action": "raid",
-                     "target_account_id": self.account})
+                     "target_account_id": second_target})
 
     async def test_shielded_defender_gets_no_loot_or_battle_log(self):
         from datetime import timedelta, datetime

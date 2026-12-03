@@ -12,6 +12,8 @@ def validate_deployment(settings):
     url = urlsplit(settings.MINI_APP_URL)
     if url.scheme != "https" or not url.hostname or url.path != "/game":
         raise RuntimeError("MINI_APP_URL must be the public HTTPS address ending in /game")
+    if settings.API_BIND_HOST not in ("127.0.0.1", "::1"):
+        raise RuntimeError("Shared-platform API must bind to loopback behind the HTTPS proxy")
     if not settings.VK_APP_ID or not settings.VK_APP_SECRET:
         raise RuntimeError("VK_APP_ID and VK_APP_SECRET are required for VK Mini App login")
     if not settings.VK_COMMUNITY_TOKEN or not settings.VK_GROUP_ID:

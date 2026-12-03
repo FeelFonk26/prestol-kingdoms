@@ -266,7 +266,7 @@ function renderRewards() {
       ? '✅ Сундук готов. Забери ежедневную награду!'
       : '⏳ Следующая награда через ' + Math.floor(mins / 60) + ' ч ' + (mins % 60) + ' мин';
   }
-  if (button) button.disabled = !ready || busy || Boolean(pending);
+  if (button) button.disabled = !ready || busy; // Keep same-action retry possible after network ambiguity
   const vip = el('vip-status');
   if (vip) {
     const end = state.user.vipExpiresAt;

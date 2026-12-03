@@ -10,14 +10,18 @@
 <div class="app-container" id="app-container" style="display:flex">
 <header class="top-header"><div class="user-meta"><span id="user-name">ПРЕСТОЛ</span><span id="empire-rank"></span></div>
 <div class="currency-group"><span class="currency-chip gold-chip">🪙 <span id="gold-val">—</span></span><span class="currency-chip diamond-chip">💎 <span id="diamond-val">—</span></span></div></header>
-<section style="padding:16px">
-<label for="link" id="link-label">Код привязки с другой платформы (необязательно)</label>
-<input id="link" autocomplete="off" placeholder="Вставь код, если уже есть персонаж">
-<button class="btn btn-gold" id="login">Войти</button>
-<button class="btn btn-secondary" id="create" disabled>🔗 Привязать Telegram / ВК</button>
+<section style="padding:16px" id="auth-panel">
+<p id="status" role="status" aria-live="polite" style="overflow-wrap:anywhere">Проверяем персонажа…</p>
+<div id="chat-entry" hidden style="padding:12px 0">
+  <p>👑 <strong>Сначала создай или привяжи персонажа в личных сообщениях бота.</strong></p>
+  <p>ВКонтакте: сообщество «ПРЕСТОЛ» → Сообщения → Начать.<br>Telegram: @PrestolKingdomsBot → /start.</p>
+  <a class="btn btn-gold" href="https://t.me/PrestolKingdomsBot" rel="noopener" target="_blank">📲 Открыть Telegram-бота</a>
+</div>
+<button class="btn btn-gold" id="login" hidden>Войти</button>
+<button class="btn btn-secondary" id="create" hidden disabled>🔗 Привязать другую платформу</button>
 <output id="link-code" hidden style="overflow-wrap:anywhere;user-select:all;white-space:normal"></output>
-<button id="copy-link" class="btn btn-secondary" hidden>📋 Скопировать код</button>
-<p id="status" role="status" aria-live="polite" style="overflow-wrap:anywhere">Проверяем вход…</p>
+<a class="btn btn-gold" id="open-link" hidden rel="noopener" target="_blank">📲 Подтвердить в Telegram</a>
+<button id="copy-link" class="btn btn-secondary" hidden>📋 Скопировать код для ВК</button>
 </section>
 <main id="main-content" class="main-content" hidden></main>
 <nav class="bottom-nav"><button class="nav-btn active" data-tab="tab-base">🏰 Крепость</button><button class="nav-btn" data-tab="tab-army">⚔️ Казармы</button></nav>

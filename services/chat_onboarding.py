@@ -25,6 +25,7 @@ class EntryState:
     status: str  # new | legacy | ready | incomplete
     name: str | None = None
     account_id: str | None = None
+    request_ref: str | None = None
 
 
 async def entry_state(db: AsyncSession, platform: str, sender_id: int) -> EntryState:
@@ -140,11 +141,11 @@ async def stage_link_from_chat(
             token_hash=challenge.token_hash, expires_at=challenge.expires_at,
         ))
     await db.flush()
-    return preview
+    return EntryState(preview.status, preview.name, preview.account_id, challenge.token_hash[:24])
 
 
 async def confirm_staged_link_from_chat(
-    db: AsyncSession, target_platform: str, target_id: int
+    db: AsyncSession, target_platform: str, target_id: int, request_ref: str = ""
 ) -> EntryState:
     """Approve the server-stored challenge; never trust a callback's token/ID.
 
@@ -152,7 +153,7 @@ async def confirm_staged_link_from_chat(
     and commit this function and the pending deletion as one transaction.
     """
     pending = await db.get(ChatLinkPending, (target_platform, target_id))
-    if not pending or pending.expires_at <= now_utc():
+    if not pending or pending.expires_at <= now_utc() or pending.token_hash[:24] != request_ref:
         raise ValueError("No active request")
     challenge = await db.get(LinkChallenge, pending.token_hash)
     if not challenge or challenge.consumed_at or challenge.expires_at <= now_utc() or challenge.target_platform != target_platform:
@@ -170,7 +171,7 @@ async def confirm_staged_link_from_chat(
 
 
 async def approve_link_from_source(db: AsyncSession, source_platform: str, source_id: int,
-                                   target_id: int) -> EntryState:
+                                   target_id: int, request_ref: str = "") -> EntryState:
     """Source owner explicitly selects the destination identity in private chat."""
     validate_identity(source_platform, source_id)
     target_platform = "vk" if source_platform == "telegram" else "telegram"
@@ -180,7 +181,7 @@ async def approve_link_from_source(db: AsyncSession, source_platform: str, sourc
         ChatLinkPending.platform == target_platform,
         ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
     marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
-    if marker is None or pending is None or marker.token_hash != pending.token_hash or marker.expires_at <= now_utc():
+    if marker is None or pending is None or marker.token_hash != pending.token_hash or marker.expires_at <= now_utc() or pending.token_hash[:24] != request_ref:
         raise ValueError("Target approval required")
     if source is None or pending is None:
         raise ValueError("No pending request")
@@ -234,3 +235,18 @@ async def cancel_staged_link_from_chat(
     if pending:
         await db.delete(pending)
     await db.flush()
+
+
+async def owner_requests(db: AsyncSession, platform: str, sender_id: int):
+    validate_identity(platform, sender_id)
+    source = await db.get(PlatformIdentity, (platform, sender_id))
+    if source is None:
+        return []
+    target = "vk" if platform == "telegram" else "telegram"
+    rows = (await db.execute(select(ChatLinkPending).join(LinkChallenge,
+        ChatLinkPending.token_hash == LinkChallenge.token_hash).where(
+        ChatLinkPending.platform == "approved_" + target,
+        ChatLinkPending.expires_at > now_utc(),
+        LinkChallenge.account_id == source.account_id,
+        LinkChallenge.consumed_at.is_(None)))).scalars().all()
+    return [(row.external_id, row.token_hash[:24]) for row in rows]

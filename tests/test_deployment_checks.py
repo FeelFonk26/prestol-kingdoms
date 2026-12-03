@@ -1,0 +1,34 @@
+import unittest
+from types import SimpleNamespace
+from services.deployment_checks import validate_deployment
+
+
+def config(**overrides):
+    values = dict(ENABLE_PLATFORM_AUTH=True, DATABASE_URL="postgresql+asyncpg://user:pass@localhost/game",
+                  PORT=8080, MINI_APP_URL="https://play.example.org/game",
+                  VK_COMMUNITY_TOKEN="", VK_GROUP_ID=0)
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+class DeploymentCheckTests(unittest.TestCase):
+    def test_valid(self):
+        self.assertIsNone(validate_deployment(config()))
+        self.assertIsNone(validate_deployment(config(VK_COMMUNITY_TOKEN="token", VK_GROUP_ID=123)))
+
+    def test_legacy_mode_remains_available(self):
+        self.assertIsNone(validate_deployment(config(
+            ENABLE_PLATFORM_AUTH=False, DATABASE_URL="sqlite:///legacy", PORT=0,
+            MINI_APP_URL="https://pikobot-app.pages.dev")))
+
+    def test_unsafe_configurations_fail_before_bot_starts(self):
+        for changed in (
+            dict(DATABASE_URL="sqlite+aiosqlite:///game.db"),
+            dict(PORT=0),
+            dict(MINI_APP_URL="https://pikobot-app.pages.dev"),
+            dict(MINI_APP_URL="http://play.example.org/game"),
+            dict(VK_COMMUNITY_TOKEN="token", VK_GROUP_ID=0),
+            dict(VK_COMMUNITY_TOKEN="", VK_GROUP_ID=123),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(RuntimeError):
+                validate_deployment(config(**changed))

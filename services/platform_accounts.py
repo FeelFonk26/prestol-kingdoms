@@ -103,8 +103,18 @@ async def claim_verified_auth(session: AsyncSession, platform: str, canonical_si
     """
     if platform not in ("telegram", "vk") or not canonical_signature or expires_at <= now_utc():
         raise ValueError("Expired or invalid authentication")
-    session.add(AuthReplay(fingerprint=digest(platform+":"+canonical_signature), expires_at=expires_at))
-    await session.flush()
+    # A signed launch is a short-lived credential, not a one-time transaction.
+    # Reloading the Mini App must not lock a legitimate player out. Verification
+    # and the five-minute expiry are enforced before this idempotent audit write.
+    values = {"fingerprint": digest(platform+":"+canonical_signature), "expires_at": expires_at}
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    elif dialect == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert
+    else:
+        raise ValueError("Unsupported auth database")
+    await session.execute(insert(AuthReplay).values(**values).on_conflict_do_nothing(index_elements=["fingerprint"]))
 
 
 async def ensure_character(session, account, platform, external_id):

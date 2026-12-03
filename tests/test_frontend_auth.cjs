@@ -175,7 +175,7 @@ assert.match(rewards,/id="btn-vip-28d"/);
 const raids = fs.readFileSync(path.join(__dirname, '../webapp/components/raids-ru.html'), 'utf8');
 assert.match(sharedHTML,/data-tab="tab-raids"/);
 assert.match(sharedJS,/'raids'\].map/);
-assert.match(sharedJS,/PrestolAuth.opponents\(\)/);
+assert.match(sharedJS,/PrestolAuth.opponents\(cursor\)/);
 assert.match(sharedJS,/PrestolAuth.battleHistory\(\)/);
 assert.match(sharedJS,/act\('raid', \{target_account_id:target.account_id\}\)/);
 assert.match(sharedJS,/renderRaidStatus\(\)/);

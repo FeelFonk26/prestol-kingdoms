@@ -5,7 +5,7 @@ from services.deployment_checks import validate_deployment
 
 def config(**overrides):
     values = dict(ENABLE_PLATFORM_AUTH=True, DATABASE_URL="postgresql+asyncpg://user:pass@localhost/game",
-                  PORT=8080, API_BIND_HOST="127.0.0.1", MINI_APP_URL="https://play.example.org/game",
+                  PORT=8099, API_BIND_HOST="127.0.0.1", API_ONLY=False, MINI_APP_URL="https://play.example.org/game",
                   VK_COMMUNITY_TOKEN="token", VK_GROUP_ID=123,
                   VK_APP_ID=54935736, VK_APP_SECRET="secret")
     values.update(overrides)
@@ -15,6 +15,9 @@ def config(**overrides):
 class DeploymentCheckTests(unittest.TestCase):
     def test_valid(self):
         self.assertIsNone(validate_deployment(config()))
+
+    def test_api_only_staging_uses_pilot_path_without_vk_bot_token(self):
+        self.assertIsNone(validate_deployment(config(API_ONLY=True, MINI_APP_URL="https://prestolkingdoms.duckdns.org/pilot/game", VK_COMMUNITY_TOKEN="", VK_GROUP_ID=0)))
 
     def test_legacy_mode_remains_available(self):
         self.assertIsNone(validate_deployment(config(

@@ -14,6 +14,8 @@ from database.models.platform_identity import PlayerAccount, PlatformIdentity
 from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
     preview_link_from_chat, confirm_link_from_chat,
+    stage_link_from_chat, confirm_staged_link_from_chat,
+    cancel_staged_link_from_chat,
 )
 from services.platform_accounts import AccountConflict
 
@@ -131,11 +133,85 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await issue_link_from_chat(db, "vk", 201)
 
-    async def test_old_vk_user_must_not_be_overwritten(self):
+    async def test_old_vk_user_recovers_without_overwriting(self):
         async with self.sessions() as db, db.begin():
             db.add(user.User(telegram_id=-201, gold_coins=9000))
             await db.flush()
             self.assertEqual((await entry_state(db, "vk", 201)).status, "legacy")
-            with self.assertRaises(ValueError):
-                await create_from_chat(db, "vk", 201)
+            restored = await create_from_chat(db, "vk", 201)
+            self.assertEqual(restored.status, "ready")
             self.assertEqual((await db.get(user.User, -201)).gold_coins, 9000)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(user.User)
+            )).scalar_one(), 1)
+
+    async def test_vkontakte_first_chat_confirmation_in_telegram(self):
+        async with self.sessions() as db, db.begin():
+            vk = await create_from_chat(db, "vk", 501)
+            token, target = await issue_link_from_chat(db, "vk", 501)
+            self.assertEqual(target, "telegram")
+            preview = await stage_link_from_chat(db, token, "telegram", 601)
+            self.assertEqual(preview.account_id, vk.account_id)
+            self.assertEqual((await entry_state(db, "telegram", 601)).status, "new")
+            confirmed = await confirm_staged_link_from_chat(db, "telegram", 601)
+            self.assertEqual(confirmed.account_id, vk.account_id)
+            self.assertEqual((await entry_state(db, "vk", 501)).account_id, vk.account_id)
+            self.assertEqual((await entry_state(db, "telegram", 601)).account_id, vk.account_id)
+            with self.assertRaises(ValueError):
+                await confirm_staged_link_from_chat(db, "telegram", 601)
+
+    async def test_telegram_first_chat_confirmation_in_vk(self):
+        async with self.sessions() as db, db.begin():
+            tg = await create_from_chat(db, "telegram", 601)
+            token, target = await issue_link_from_chat(db, "telegram", 601)
+            self.assertEqual(target, "vk")
+            preview = await stage_link_from_chat(db, token, "vk", 501)
+            self.assertEqual(preview.account_id, tg.account_id)
+            self.assertEqual((await entry_state(db, "vk", 501)).status, "new")
+            confirmed = await confirm_staged_link_from_chat(db, "vk", 501)
+            self.assertEqual(confirmed.account_id, tg.account_id)
+            self.assertEqual((await entry_state(db, "vk", 501)).status, "ready")
+
+    async def test_cancel_and_expiration_do_not_change_account(self):
+        from datetime import timedelta
+        from services.platform_accounts import digest, now_utc
+        from database.models.platform_identity import LinkChallenge
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 601)
+            token, _ = await issue_link_from_chat(db, "telegram", 601)
+            await stage_link_from_chat(db, token, "vk", 501)
+            await cancel_staged_link_from_chat(db, "vk", 501)
+            with self.assertRaises(ValueError):
+                await confirm_staged_link_from_chat(db, "vk", 501)
+            await stage_link_from_chat(db, token, "vk", 501)
+            challenge = await db.get(LinkChallenge, digest(token))
+            challenge.expires_at = now_utc() - timedelta(seconds=1)
+            await db.flush()
+            with self.assertRaises(ValueError):
+                await confirm_staged_link_from_chat(db, "vk", 501)
+            self.assertEqual((await entry_state(db, "vk", 501)).status, "new")
+
+    async def test_conflict_created_between_preview_and_confirmation(self):
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 601)
+            token, _ = await issue_link_from_chat(db, "telegram", 601)
+            await stage_link_from_chat(db, token, "vk", 501)
+            created = await create_from_chat(db, "vk", 501)
+            with self.assertRaises(AccountConflict):
+                await confirm_staged_link_from_chat(db, "vk", 501)
+            self.assertEqual(
+                (await entry_state(db, "vk", 501)).account_id,
+                created.account_id,
+            )
+
+    async def test_restored_incomplete_identity_created_only_on_button(self):
+        from services.platform_accounts import resolve_account
+        async with self.sessions() as db, db.begin():
+            account = await resolve_account(db, "vk", 501)
+            self.assertEqual((await entry_state(db, "vk", 501)).status, "incomplete")
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(user.User)
+            )).scalar_one(), 0)
+            restored = await create_from_chat(db, "vk", 501)
+            self.assertEqual(restored.account_id, account.id)
+            self.assertEqual((await entry_state(db, "vk", 501)).status, "ready")

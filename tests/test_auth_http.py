@@ -330,3 +330,23 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             self.assertIsNone(await db.get(user.User, 902))
             self.assertIsNone(await db.get(user.User, 123))
+
+    async def test_signed_draft_cancel_never_grants_starter_resources(self):
+        identity = {"platform": "vk", "launch_params": vk_launch(44321)}
+        status, staged = await self.post("/api/auth/register/preview", {
+            **identity, "name": "Королева Елена"
+        })
+        self.assertEqual(status, 200)
+        status, done = await self.post("/api/auth/register/cancel", {
+            **identity, "reference": staged["reference"]
+        })
+        self.assertEqual((status, done), (204, None))
+        status, rejected = await self.post("/api/auth/register/confirm", {
+            **identity, "reference": staged["reference"]
+        })
+        self.assertEqual((status, rejected["error"]), (409, "registration_rejected"))
+        async with self.sessions() as db:
+            self.assertIsNone(await db.get(user.User, -44321))
+            self.assertIsNone(await db.get(platform_identity.PlatformIdentity, ("vk", 44321)))
+        status, probe = await self.post("/api/auth/status", identity)
+        self.assertEqual((status, probe["recognized"]), (200, False))

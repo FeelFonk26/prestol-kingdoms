@@ -3,12 +3,12 @@ import os
 os.environ.setdefault("BOT_TOKEN", "test-token")
 import unittest
 from datetime import datetime
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, patch, MagicMock
 
 from aiogram.types import Message, User as TelegramUser, Chat
 from core.config import settings
 from handlers.start import cmd_start, cmd_help
-from handlers.onboarding import keyboard, welcome
+from handlers.onboarding import keyboard, welcome, notify_vk_owner
 from services.chat_onboarding import EntryState
 from middlewares import auth_check
 
@@ -90,3 +90,27 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(legacy.await_args.kwargs["telegram_id"], 123)
             shared.assert_not_awaited()
             sessions.assert_called_once()
+
+
+class SourceApprovalNotificationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_telegram_target_notifies_vk_owner_with_verified_buttons(self):
+        session = MagicMock()
+        session.__aenter__ = AsyncMock(return_value=object())
+        session.__aexit__ = AsyncMock(return_value=None)
+        with patch.object(settings, "VK_COMMUNITY_TOKEN", "test-token"), \\
+             patch("handlers.onboarding.aiohttp.ClientSession", return_value=session), \\
+             patch("handlers.onboarding.vk_call", new_callable=AsyncMock) as send:
+            await notify_vk_owner(12345, 67890, "Мой Герой", "f" * 24)
+        send.assert_awaited_once()
+        payload = send.await_args.kwargs
+        self.assertEqual(payload["peer_id"], 12345)
+        self.assertIn("Мой Герой", payload["message"])
+        self.assertIn("\\n", payload["message"])
+        self.assertNotIn("67890", payload["message"])
+        import json
+        buttons = json.loads(payload["keyboard"])["buttons"]
+        self.assertEqual(len(buttons[0]), 2)
+        approve = json.loads(buttons[0][0]["action"]["payload"])
+        reject = json.loads(buttons[0][1]["action"]["payload"])
+        self.assertEqual((approve["target"], approve["ref"]), (67890, "f" * 24))
+        self.assertEqual((approve["link_action"], reject["link_action"]), ("allow", "deny"))

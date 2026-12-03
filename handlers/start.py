@@ -31,20 +31,8 @@ async def cmd_start(message: Message, current_user: User):
     args = message.text.split()[1] if len(message.text.split()) > 1 else ""
 
     if is_private and settings.ENABLE_PLATFORM_AUTH and args != "verify":
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(
-                text="👑 Открыть ПРЕСТОЛ",
-                web_app=WebAppInfo(url=settings.MINI_APP_URL),
-            )
-        ]])
-        await message.answer(
-            "👑 <b>ПРЕСТОЛ | Война королевств</b>\n\n"
-            "Построй крепость, собери армию и развивай своё королевство.\n\n"
-            "Игра доступна во ВКонтакте и Telegram. Прогресс общий после привязки аккаунтов.\n\n"
-            "Нажми кнопку, чтобы открыть игру:",
-            reply_markup=keyboard,
-            parse_mode="HTML",
-        )
+        from handlers.onboarding import send_entry
+        await send_entry(message, args)
         return
 
     # Check if user arrived via flood verification link or is currently flood blocked

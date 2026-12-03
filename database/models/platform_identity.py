@@ -54,3 +54,19 @@ class GameplayReceipt(Base):
     payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     response_json: Mapped[str] = mapped_column(String(8192), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+
+
+class ChatLinkPending(Base):
+    """Confirmation awaiting the target's explicit approval in a private bot chat.
+
+    Only a hashed challenge is stored. Never persist plaintext invite tokens,
+    which may appear in Telegram deep links or as private VK messages.
+    """
+    __tablename__ = "chat_link_pending"
+
+    platform: Mapped[str] = mapped_column(String(16), primary_key=True)
+    external_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(
+        ForeignKey("platform_link_challenges.token_hash"), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

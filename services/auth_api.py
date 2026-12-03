@@ -10,7 +10,10 @@ from services.telegram_auth import verify_telegram_launch
 from services.platform_accounts import resolve_account, claim_verified_auth, consume_link, issue_link, ensure_character, AccountConflict
 from database.models.platform_identity import PlatformIdentity, PlayerAccount
 from database.models.user import User
-from sqlalchemy import select
+from database.models.base import UserBase
+from database.models.battle import BattleLog
+from sqlalchemy import select, or_
+from sqlalchemy.orm import aliased
 from database.crud.user_crud import get_user
 from services.game_sessions import issue_session, authenticate_session, revoke_session
 from services.chat_onboarding import propose_registration, confirm_registration, cancel_registration
@@ -320,6 +323,8 @@ async def player_profile(request):
                 "gold": player.gold_coins,
                 "diamonds": player.diamonds,
                 "is_vip": player.is_vip,
+                "raid_horns": player.raid_horns,
+                "last_horn_regen": player.last_horn_regen.isoformat() + "Z" if player.last_horn_regen else None,
                 "daily_claimed_at": player.daily_claimed_at.isoformat() + "Z" if player.daily_claimed_at else None,
                 "membership_expires_at": player.membership_expires_at.isoformat() + "Z" if player.membership_expires_at else None,
                 "army": {k: getattr(player.army, k) for k in ("infantry_count", "archer_count", "siege_count", "barracks_level")},
@@ -329,6 +334,63 @@ async def player_profile(request):
             }, headers={"Cache-Control": "no-store"})
     except ValueError:
         return web.json_response({"error": "unauthorized"}, status=401)
+
+
+async def raid_opponents(request):
+    """Show public targets by opaque game account ID, never internal TG/VK IDs."""
+    try:
+        async with AsyncSessionLocal() as db:
+            record = await authenticate_session(db, bearer(request))
+            rows = (await db.execute(
+                select(PlayerAccount.id, User.full_name, UserBase.hq_level, UserBase.shield_until)
+                .join(User, PlayerAccount.legacy_telegram_id == User.telegram_id)
+                .join(UserBase, UserBase.user_id == User.telegram_id)
+                .where(PlayerAccount.id != record.account_id)
+                .order_by(PlayerAccount.id).limit(20)
+            )).all()
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            return web.json_response({"opponents": [
+                {"account_id": row.id, "name": row.full_name[:80],
+                 "castle_level": row.hq_level,
+                 "shielded": bool(row.shield_until and row.shield_until > now)}
+                for row in rows
+            ]}, headers={"Cache-Control": "no-store"})
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+
+
+async def raid_history(request):
+    """Only battle reports involving the authenticated canonical character."""
+    try:
+        async with AsyncSessionLocal() as db:
+            record = await authenticate_session(db, bearer(request))
+            account = await db.get(PlayerAccount, record.account_id)
+            if account is None or account.legacy_telegram_id is None:
+                raise ValueError("No character")
+            key = account.legacy_telegram_id
+            attacker = aliased(User)
+            defender = aliased(User)
+            entries = (await db.execute(
+                select(BattleLog, attacker.full_name, defender.full_name)
+                .join(attacker, attacker.telegram_id == BattleLog.attacker_id)
+                .join(defender, defender.telegram_id == BattleLog.defender_id)
+                .where(or_(BattleLog.attacker_id == key, BattleLog.defender_id == key))
+                .order_by(BattleLog.id.desc()).limit(20)
+            )).all()
+            return web.json_response({"battles": [
+                {"id": row.id, "attacker": source[:80], "defender": target[:80],
+                 "role": "attacker" if row.attacker_id == key else "defender",
+                 "victory": row.winner_id == key,
+                 "gold_transferred": row.loot_gold,
+                 "diamonds_transferred": row.loot_diamonds,
+                 "wall_damage": row.wall_damage,
+                 "occurred_at": row.created_at.isoformat() + "Z"}
+                for row, source, target in entries
+            ]}, headers={"Cache-Control": "no-store"})
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
 
 
 async def gameplay_action(request):
@@ -349,6 +411,8 @@ async def gameplay_action(request):
 def register_auth_routes(app):
     app.router.add_post("/api/player/action", gameplay_action)
     app.router.add_get("/api/player/profile", player_profile)
+    app.router.add_get("/api/player/opponents", raid_opponents)
+    app.router.add_get("/api/player/battles", raid_history)
     app.router.add_post("/api/auth/status", account_status)
     app.router.add_post("/api/auth/register/preview", registration_preview)
     app.router.add_post("/api/auth/register/confirm", registration_confirm)

@@ -17,7 +17,7 @@ from database.models import army, base, battle, group, market, platform_identity
 from scripts.sqlite_to_postgres_pilot import inspect_source, connect_readonly, copy_snapshot
 
 
-class SQLitePilotFixture(unittest.TestCase):
+class SQLitePilotFixture:
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "legacy_snapshot.db"
@@ -44,7 +44,7 @@ class SQLitePilotFixture(unittest.TestCase):
         self.temp.cleanup()
 
 
-class MigrationSafetyTests(SQLitePilotFixture):
+class MigrationSafetyTests(SQLitePilotFixture, unittest.TestCase):
     def test_existing_records_and_balances_reported_without_changes(self):
         before = self.path.read_bytes()
         count = inspect_source(self.path)
@@ -76,7 +76,7 @@ class MigrationSafetyTests(SQLitePilotFixture):
 
 
 @unittest.skipUnless(os.getenv("TEST_POSTGRES_URL"), "PostgreSQL CI service needed")
-class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase, SQLitePilotFixture):
+class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         SQLitePilotFixture.setUp(self)
         self.admin_url = make_url(os.environ["TEST_POSTGRES_URL"])

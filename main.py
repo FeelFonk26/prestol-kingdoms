@@ -29,6 +29,8 @@ async def start_render_health_server() -> None:
         if settings.ENABLE_PLATFORM_AUTH:
             from services.auth_api import register_auth_routes
             register_auth_routes(app)
+            from services.game_web import register_game_routes
+            register_game_routes(app)
         app.router.add_get("/", handle_ping)
         app.router.add_get("/health", handle_ping)
 

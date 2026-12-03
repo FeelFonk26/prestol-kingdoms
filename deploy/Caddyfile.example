@@ -1,0 +1,11 @@
+# Replace the hostname with a DNS name pointing at your VPS.
+# The same HTTPS origin must serve both /game and /api.
+# NEVER add X-Frame-Options: DENY or SAMEORIGIN: VK embeds Mini Apps.
+play.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8080
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+    }
+}

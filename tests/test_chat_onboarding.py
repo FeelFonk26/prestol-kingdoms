@@ -1,0 +1,141 @@
+"""Chat-first registration and linking: no silent account creation on entry."""
+import os
+import unittest
+
+os.environ.setdefault("BOT_TOKEN", "test-token")
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
+
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+from sqlalchemy import func, select
+
+from core.database import Base
+from database.models import user, base, army, market, battle, group, platform_identity  # noqa: F401
+from database.models.platform_identity import PlayerAccount, PlatformIdentity
+from services.chat_onboarding import (
+    entry_state, create_from_chat, issue_link_from_chat,
+    preview_link_from_chat, confirm_link_from_chat,
+)
+from services.platform_accounts import AccountConflict
+
+
+class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def test_start_is_read_only_until_explicit_create(self):
+        for platform, identity in (("telegram", 101), ("vk", 201)):
+            async with self.sessions() as db:
+                status = await entry_state(db, platform, identity)
+                self.assertEqual(status.status, "new")
+                self.assertEqual((await db.execute(
+                    select(func.count()).select_from(PlayerAccount)
+                )).scalar_one(), 0)
+                self.assertEqual((await db.execute(
+                    select(func.count()).select_from(user.User)
+                )).scalar_one(), 0)
+
+    async def test_create_is_idempotent_for_both_platforms(self):
+        async with self.sessions() as db, db.begin():
+            first = await create_from_chat(db, "vk", 201)
+            second = await create_from_chat(db, "vk", 201)
+            self.assertEqual(first, second)
+            self.assertEqual(first.status, "ready")
+            self.assertIsNotNone(first.account_id)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(user.User)
+            )).scalar_one(), 1)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(army.UserArmy)
+            )).scalar_one(), 1)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(base.UserBase)
+            )).scalar_one(), 1)
+
+    async def test_telegram_legacy_restores_original_balance(self):
+        async with self.sessions() as db, db.begin():
+            db.add(user.User(telegram_id=123, full_name="Старый король",
+                             gold_coins=7200, diamonds=11))
+            await db.flush()
+            original = await entry_state(db, "telegram", 123)
+            self.assertEqual(original.status, "legacy")
+            result = await create_from_chat(db, "telegram", 123)
+            self.assertEqual(result.status, "ready")
+            self.assertEqual(result.name, "Старый король")
+            self.assertEqual((await db.get(user.User, 123)).gold_coins, 7200)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(user.User)
+            )).scalar_one(), 1)
+
+    async def test_vk_to_telegram_then_same_account_in_both(self):
+        async with self.sessions() as db, db.begin():
+            source = await create_from_chat(db, "vk", 201)
+            code, target = await issue_link_from_chat(db, "vk", 201)
+            self.assertEqual(target, "telegram")
+            self.assertEqual(len(code), 43)
+            self.assertEqual((await entry_state(db, "telegram", 101)).status, "new")
+            preview = await preview_link_from_chat(db, code, "telegram", 101)
+            self.assertEqual(preview.account_id, source.account_id)
+            self.assertEqual((await entry_state(db, "telegram", 101)).status, "new")
+            final = await confirm_link_from_chat(db, code, "telegram", 101)
+            self.assertEqual(final.account_id, source.account_id)
+            self.assertEqual((await entry_state(db, "telegram", 101)).status, "ready")
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(user.User)
+            )).scalar_one(), 1)
+            with self.assertRaisesRegex(ValueError, "Invalid or expired"):
+                await preview_link_from_chat(db, code, "telegram", 102)
+
+    async def test_telegram_to_vk_shared_progress(self):
+        async with self.sessions() as db, db.begin():
+            source = await create_from_chat(db, "telegram", 101)
+            original = await db.get(user.User, 101)
+            original.gold_coins = 9001
+            code, target = await issue_link_from_chat(db, "telegram", 101)
+            self.assertEqual(target, "vk")
+            final = await confirm_link_from_chat(db, code, "vk", 201)
+            self.assertEqual(final.account_id, source.account_id)
+            self.assertEqual((await entry_state(db, "vk", 201)).status, "ready")
+            self.assertEqual((await db.get(user.User, 101)).gold_coins, 9001)
+
+    async def test_existing_two_characters_never_merge_automatically(self):
+        async with self.sessions() as db, db.begin():
+            left = await create_from_chat(db, "telegram", 101)
+            right = await create_from_chat(db, "vk", 201)
+            code, target = await issue_link_from_chat(db, "telegram", 101)
+            self.assertEqual(target, "vk")
+            with self.assertRaises(AccountConflict):
+                await preview_link_from_chat(db, code, "vk", 201)
+            self.assertNotEqual(left.account_id, right.account_id)
+            self.assertEqual((await entry_state(db, "vk", 201)).account_id, right.account_id)
+
+    async def test_wrong_target_platform_never_consumes_token(self):
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "vk", 201)
+            code, target = await issue_link_from_chat(db, "vk", 201)
+            self.assertEqual(target, "telegram")
+            with self.assertRaises(ValueError):
+                await preview_link_from_chat(db, code, "vk", 301)
+            self.assertEqual(
+                (await preview_link_from_chat(db, code, "telegram", 101)).status,
+                "ready",
+            )
+
+    async def test_unrecognized_source_cannot_issue_code(self):
+        async with self.sessions() as db, db.begin():
+            with self.assertRaises(ValueError):
+                await issue_link_from_chat(db, "vk", 201)
+
+    async def test_old_vk_user_must_not_be_overwritten(self):
+        async with self.sessions() as db, db.begin():
+            db.add(user.User(telegram_id=-201, gold_coins=9000))
+            await db.flush()
+            self.assertEqual((await entry_state(db, "vk", 201)).status, "legacy")
+            with self.assertRaises(ValueError):
+                await create_from_chat(db, "vk", 201)
+            self.assertEqual((await db.get(user.User, -201)).gold_coins, 9000)

@@ -55,8 +55,9 @@ def get_current_raid_horns(user: User) -> tuple[int, int]:
 
     return horns, rem_secs
 
-async def recharge_war_horn(session: AsyncSession, user: User) -> tuple[bool, str]:
-    user = await lock_army_player(session, user)
+async def recharge_war_horn(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     horns, _ = get_current_raid_horns(user)
     if horns >= 3:
         return False, "📯 War Horns are already at maximum capacity (3/3)!"
@@ -66,19 +67,26 @@ async def recharge_war_horn(session: AsyncSession, user: User) -> tuple[bool, st
     user.diamonds -= 3
     user.raid_horns = min(3, horns + 1)
     user.last_horn_regen = datetime.utcnow()
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, f"📯 **War Horn Sounded!** +1 Raid Energy ready ({user.raid_horns}/3) (-3 💎)."
 
 async def execute_attack(
     session: AsyncSession,
     attacker: User,
-    defender: User
+    defender: User,
+    *,
+    commit: bool = True,
+    already_locked: bool = False
 ) -> tuple[bool, str, BattleResult | None]:
     # 1. Validation Checks
     if attacker.telegram_id == defender.telegram_id:
         return False, "❌ You cannot attack your own base, General!", None
 
-    attacker, defender = await lock_players(session, attacker, defender)
+    if not already_locked:
+        attacker, defender = await lock_players(session, attacker, defender)
     if attacker.army.total_troops < 5:
         return False, "❌ You need at least 5 troops in your Army to launch an attack! Train more in `/barracks`.", None
 
@@ -188,7 +196,10 @@ async def execute_attack(
             created_at=now
         )
         session.add(log)
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         return True, report, battle_result
 
     else:
@@ -238,5 +249,8 @@ async def execute_attack(
             created_at=now
         )
         session.add(log)
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         return True, report, battle_result

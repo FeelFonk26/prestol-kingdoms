@@ -56,6 +56,22 @@ class GameplayReceipt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
 
 
+class RegistrationDraft(Base):
+    """Short-lived confirmation for an explicit name choice on either platform.
+
+    An unconfirmed draft never creates a PlayerAccount, PlatformIdentity,
+    User, bonus, army, or base. The reference is random and cannot authorize
+    a different identity: the server independently verifies the sender.
+    """
+    __tablename__ = "platform_registration_drafts"
+
+    platform: Mapped[str] = mapped_column(String(16), primary_key=True)
+    external_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reference: Mapped[str] = mapped_column(String(24), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class ChatLinkPending(Base):
     """Confirmation awaiting the target's explicit approval in a private bot chat.
 

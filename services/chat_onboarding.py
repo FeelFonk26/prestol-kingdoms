@@ -250,3 +250,20 @@ async def owner_requests(db: AsyncSession, platform: str, sender_id: int):
         LinkChallenge.account_id == source.account_id,
         LinkChallenge.consumed_at.is_(None)))).scalars().all()
     return [(row.external_id, row.token_hash[:24]) for row in rows]
+
+
+async def reject_owner_request(db: AsyncSession, platform: str, sender_id: int,
+                               target_id: int, request_ref: str) -> None:
+    if (target_id, request_ref) not in await owner_requests(db, platform, sender_id):
+        raise ValueError("No active request")
+    target = "vk" if platform == "telegram" else "telegram"
+    pending = (await db.execute(select(ChatLinkPending).where(
+        ChatLinkPending.platform == target, ChatLinkPending.external_id == target_id
+    ).with_for_update())).scalar_one_or_none()
+    if pending is None or pending.token_hash[:24] != request_ref:
+        raise ValueError("Request changed")
+    challenge = await db.get(LinkChallenge, pending.token_hash)
+    if challenge is None or challenge.consumed_at is not None:
+        raise ValueError("Request expired")
+    challenge.consumed_at = now_utc()
+    await cancel_staged_link_from_chat(db, target, target_id)

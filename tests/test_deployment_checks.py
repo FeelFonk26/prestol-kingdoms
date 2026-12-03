@@ -19,6 +19,14 @@ class DeploymentCheckTests(unittest.TestCase):
     def test_api_only_staging_uses_pilot_path_without_vk_bot_token(self):
         self.assertIsNone(validate_deployment(config(API_ONLY=True, MINI_APP_URL="https://prestolkingdoms.duckdns.org/pilot/game", VK_COMMUNITY_TOKEN="", VK_GROUP_ID=0)))
 
+    def test_production_refuses_missing_or_malformed_world_binding(self):
+        valid = "7b746939-ed1c-42cc-a7d5-d5fe1ca74be5"
+        self.assertIsNone(validate_deployment(
+            config(ENVIRONMENT="production", EXPECTED_WORLD_ID=valid)))
+        for value in ("", "pilot", "7b746939ed1c42cca7d5d5fe1ca74be5", None):
+            with self.subTest(value=value), self.assertRaisesRegex(RuntimeError, "EXPECTED_WORLD_ID"):
+                validate_deployment(config(ENVIRONMENT="production", EXPECTED_WORLD_ID=value))
+
     def test_legacy_mode_remains_available(self):
         self.assertIsNone(validate_deployment(config(
             ENABLE_PLATFORM_AUTH=False, DATABASE_URL="sqlite:///legacy", PORT=0,

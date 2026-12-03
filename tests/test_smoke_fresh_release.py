@@ -6,7 +6,7 @@ os.environ.setdefault("BOT_TOKEN", "test-token")
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from scripts.smoke_fresh_release import (
-    STATIC_ROUTES, RESTRICTED_ROUTES, safe_origin, smoke_http,
+    STATIC_ROUTES, RESTRICTED_ROUTES, REQUIRED_RELEASE_MARKERS, safe_origin, smoke_http,
 )
 
 
@@ -14,6 +14,7 @@ class FreshReleaseHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.health_header = True
         self.broken_asset = None
+        self.stale_asset = None
         self.exposed_endpoint = None
         app = web.Application()
 
@@ -29,7 +30,8 @@ class FreshReleaseHTTPTests(unittest.IsolatedAsyncioTestCase):
                 "/pilot/game", "/pilot/style.css",
                 "/pilot/platform-auth.js", "/pilot/shared-game.js"
             ) else {}
-            return web.Response(text="tested-asset", headers=headers)
+            markers = () if request.path == self.stale_asset else REQUIRED_RELEASE_MARKERS.get(request.path, ())
+            return web.Response(body=b"tested-asset " + b" ".join(markers), headers=headers)
 
         async def protected(request):
             return web.json_response({"error": "unauthorized"}, status=(
@@ -60,6 +62,11 @@ class FreshReleaseHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_shared_market_component_blocks_release(self):
         self.broken_asset = "/pilot/components/market-ru.html"
         with self.assertRaisesRegex(RuntimeError, "market-ru"):
+            await smoke_http(self.origin)
+
+    async def test_old_integration_html_200_still_blocks_release(self):
+        self.stale_asset = "/pilot/game"
+        with self.assertRaisesRegex(RuntimeError, "stale shared Mini App release"):
             await smoke_http(self.origin)
 
     async def test_exposed_profile_blocks_release(self):

@@ -66,6 +66,19 @@ async function run() {
   const conflict = client('telegram', {error: 'account_conflict'}, 409);
   await assert.rejects(() => conflict.auth.login('link'), /персонажей/);
 
+  const mismatchedSignature = client('vk', {
+    error: 'authentication_failed', reason: 'vk_signature_invalid'
+  }, 401);
+  await assert.rejects(() => mismatchedSignature.auth.status(), /Защищённый ключ/);
+  const stale = client('vk', {
+    error: 'authentication_failed', reason: 'vk_launch_expired'
+  }, 401);
+  await assert.rejects(() => stale.auth.status(), /устарел/);
+  const noTs = client('vk', {
+    error: 'authentication_failed', reason: 'vk_timestamp_missing'
+  }, 401);
+  await assert.rejects(() => noTs.auth.login(), /метку времени/);
+
   const invalid = client('anonymous');
   await assert.rejects(() => invalid.auth.login(), /Telegram или ВКонтакте/);
   assert.equal(invalid.calls.length, 0);

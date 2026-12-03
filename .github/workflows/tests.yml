@@ -29,6 +29,7 @@ jobs:
           --health-retries 10
     env:
       TEST_POSTGRES_URL: postgresql+asyncpg://prestol_test:test_only@localhost:5432/prestol_test
+      PRESTOL_TEST_POSTGRES_URL: postgresql+asyncpg://prestol_test:test_only@localhost:5432/prestol_test
       BOT_TOKEN: test-token
     steps:
       - uses: actions/checkout@v4

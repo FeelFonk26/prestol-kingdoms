@@ -67,6 +67,9 @@ async function run() {
   await tg.auth.battleHistory();
   assert.equal(tg.calls[6].url, '/api/player/battles');
   assert.equal(tg.calls[6].headers.Authorization, 'Bearer server-session');
+  await tg.auth.opponents('a'.repeat(36));
+  assert.equal(tg.calls[7].url, '/api/player/opponents?after=' + 'a'.repeat(36));
+  assert.equal(tg.calls[7].headers.Authorization, 'Bearer server-session');
 
   const vk = client('vk');
   await vk.auth.login();
@@ -180,3 +183,6 @@ assert.match(raids,/id="raid-targets"/);
 assert.match(raids,/id="raid-history"/);
 assert.match(raids,/id="raid-report"/);
 assert.match(raids,/id="btn-recharge-horn"/);
+
+assert.match(raids,/id="btn-more-opponents"/);
+assert.match(sharedJS,/nextOpponentCursor/);

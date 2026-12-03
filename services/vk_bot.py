@@ -203,8 +203,8 @@ async def handle_platform_message(http, message, uid, content):
         elif words == "Запросы привязки":
             async with AsyncSessionLocal() as db:
                 requests = await owner_requests(db, "vk", uid)
-            body = "Запросы привязки" if requests else "Нет активных запросов."
-            keyboard = _keyboard(*[[_text_button(f"Разрешить {target}", payload={"link_action":"allow","target":target,"ref":ref}), _text_button("Отклонить", color="negative", payload={"link_action":"deny","target":target,"ref":ref})] for target, ref in requests[:4]], _text_button(VK_MENU))
+            body = "🔗 Подтверждение привязки Telegram\n\nРазрешай только свой запрос." if requests else "Нет активных запросов."
+            keyboard = _keyboard(*[[_text_button(f"✅ Разрешить №{i}", payload={"link_action":"allow","target":target,"ref":ref}), _text_button(f"❌ Отклонить №{i}", color="negative", payload={"link_action":"deny","target":target,"ref":ref})] for i, (target, ref) in enumerate(requests[:4], start=1)], _text_button(VK_MENU))
         elif re.fullmatch(r"Отклонить [0-9]{1,19} [a-f0-9]{24}", words):
             async with AsyncSessionLocal() as db, db.begin():
                 await reject_owner_request(db, "vk", uid, int(words.split()[1]), words.split()[2])

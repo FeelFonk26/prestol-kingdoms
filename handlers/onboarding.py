@@ -67,6 +67,8 @@ async def send_entry(message: Message, argument: str = "") -> None:
     if not settings.ENABLE_PLATFORM_AUTH or message.chat.type != "private":
         raise ValueError("Chat onboarding is private-only and requires shared-platform mode")
     who = message.from_user.id
+    if re.fullmatch(r"[A-Za-z0-9_-]{43}", argument):
+        argument = "bind_" + argument
     if argument.startswith("bind_"):
         match = DEEP_LINK_RE.fullmatch(argument)
         if match is None:
@@ -112,6 +114,12 @@ async def _reply(call: CallbackQuery, text: str, kb=None) -> None:
     except Exception:
         # Old message may be uneditable; reply in the same private chat.
         await call.message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.message(F.text.regexp(r"^[A-Za-z0-9_-]{43}$"))
+async def manual_link_code(message: Message):
+    if settings.ENABLE_PLATFORM_AUTH and message.chat.type == "private":
+        await send_entry(message, message.text)
 
 
 @router.callback_query(F.data.startswith("onb:"))

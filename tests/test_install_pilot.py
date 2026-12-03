@@ -2,8 +2,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from scripts.install_pilot import nginx_ssl_host, source_environment
+from scripts.install_pilot import nginx_ssl_host, source_environment, ensure_vk_secret
 
 SSL_SITE = """server {
     listen 80;
@@ -65,3 +66,30 @@ class PilotInstallerSafetyTests(unittest.TestCase):
                 "VK_APP_ID": "54935736",
             })
             self.assertNotIn("DATABASE_URL", fields)
+
+    def test_hidden_vk_secret_is_only_requested_when_missing(self):
+        already = {"VK_APP_SECRET": "alreadyConfigured123"}
+        with patch("scripts.install_pilot.getpass.getpass") as ask:
+            ensure_vk_secret(already)
+            ask.assert_not_called()
+
+        missing = {}
+        with patch("scripts.install_pilot.sys.stdin.isatty", return_value=True), \
+             patch("scripts.install_pilot.getpass.getpass",
+                   return_value="protectedVKMIniAppKey1234") as ask:
+            ensure_vk_secret(missing)
+            ask.assert_called_once()
+            self.assertEqual(missing["VK_APP_SECRET"], "protectedVKMIniAppKey1234")
+
+    def test_non_interactive_or_invalid_vk_secret_stops_safely(self):
+        with patch("scripts.install_pilot.sys.stdin.isatty", return_value=False), \
+             patch("scripts.install_pilot.getpass.getpass") as ask:
+            with self.assertRaisesRegex(RuntimeError, "interactive SSH"):
+                ensure_vk_secret({})
+            ask.assert_not_called()
+        for value in ("", "too-short", "bad\nKEY", "not even a secret"):
+            with self.subTest(value=value), \
+                 patch("scripts.install_pilot.sys.stdin.isatty", return_value=True), \
+                 patch("scripts.install_pilot.getpass.getpass", return_value=value):
+                with self.assertRaisesRegex(RuntimeError, "format is invalid"):
+                    ensure_vk_secret({})

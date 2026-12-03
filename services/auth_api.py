@@ -20,6 +20,7 @@ from services.game_sessions import issue_session, authenticate_session, revoke_s
 from services.chat_onboarding import propose_registration, confirm_registration, cancel_registration
 from services.battle_engine import peek_raid_horns
 from services.game_rankings import top_characters
+from services.inventory import inventory_summary
 
 
 def bearer(request):
@@ -326,6 +327,7 @@ async def player_profile(request):
                 "name": player.full_name,
                 "gold": player.gold_coins,
                 "diamonds": player.diamonds,
+                "inventory": await inventory_summary(db, player.telegram_id),
                 "is_vip": player.is_vip,
                 "raid_horns": horns,
                 "next_horn_seconds": next_horn_seconds,

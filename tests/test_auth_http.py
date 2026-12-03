@@ -22,6 +22,7 @@ from services.chat_onboarding import (
     confirm_staged_link_from_chat, approve_link_from_source, entry_state,
 )
 from services.platform_accounts import AccountConflict
+from services.inventory import grant_item
 
 
 def telegram_launch(uid):
@@ -159,6 +160,29 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(p1["account_id"], p2["account_id"])
         self.assertEqual((p1["name"], p1["gold"], p1["army"], p1["base"]),
                          (p2["name"], p2["gold"], p2["army"], p2["base"]))
+
+    async def test_linked_mini_apps_share_only_their_characters_inventory(self):
+        await self.create("telegram", 1003)
+        await self.create("telegram", 1004)
+        await self.link_chat("telegram", 1003, "vk", 2003)
+        async with self.sessions() as db, db.begin():
+            owner = await db.get(user.User, 1003)
+            other = await db.get(user.User, 1004)
+            reserved = await grant_item(db, owner, "SHIELD", "test-listed-shield")
+            await grant_item(db, owner, "SHIELD", "test-free-shield")
+            await grant_item(db, other, "RESOURCE_PACK", "test-other-chest")
+            listing = market.MarketItem(seller_id=1003, item_type="SHIELD", item_name="Shield", price=50)
+            db.add(listing)
+            await db.flush()
+            db.add(market.MarketEscrow(listing_id=listing.id, item_id=reserved))
+
+        for platform, uid in (("telegram", 1003), ("vk", 2003)):
+            with self.subTest(platform=platform):
+                status, session = await self.login(platform, uid)
+                self.assertEqual(status, 200)
+                status, profile = await self.profile(session["token"])
+                self.assertEqual(status, 200)
+                self.assertEqual(profile["inventory"], [{"type": "SHIELD", "available": 1, "reserved": 1}])
 
     async def test_invalid_signatures_and_expired_or_reused_codes(self):
         status, _ = await self.post("/api/auth/telegram", {"initData": "fake"})

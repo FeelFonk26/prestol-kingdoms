@@ -277,6 +277,27 @@ function renderRewards() {
   }
 }
 
+function renderInventory(items) {
+  const list = el('inventory-items');
+  const empty = el('inventory-empty');
+  if (!list || !empty) return;
+  const names = new Map([
+    ['SHIELD', 'Щит на 12 часов'],
+    ['TROOP_CRATE', 'Ящик с войсками'],
+    ['WALL_REPAIR', 'Укрепление стены'],
+    ['RESOURCE_PACK', 'Сундук с золотом']
+  ]);
+  list.replaceChildren();
+  list.hidden = items.length === 0;
+  empty.hidden = items.length > 0;
+  for (const item of items) {
+    const row = document.createElement('li');
+    row.textContent = (names.get(item.type) || item.type) + ' · доступно: ' + item.available;
+    if (item.reserved) row.textContent += ' · на рынке: ' + item.reserved;
+    list.append(row);
+  }
+}
+
 function renderRaidStatus() {
   if (!state) return;
   const horns = el('raid-horns-status');
@@ -366,7 +387,9 @@ async function refresh() {
     linkButton.disabled = Boolean(linked.telegram && linked.vk);
     linkButton.textContent = p.platform === 'vk' ? '🔗 Привязать Telegram' : '🔗 Привязать ВКонтакте';
   }
-  renderUserProfile(); renderCitadel(); renderArmy(); renderRewards(); renderRaidStatus(); tick();
+  renderUserProfile(); renderCitadel(); renderArmy(); renderRewards(); renderRaidStatus();
+  renderInventory(p.inventory || []);
+  tick();
 }
 async function act(action,args={}) {
   if(busy || refreshing || needsRefresh || !state) return;

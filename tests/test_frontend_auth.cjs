@@ -84,6 +84,27 @@ async function run() {
   const requiringChat = client('telegram', {error: 'chat_link_required'}, 409);
   await assert.rejects(() => requiringChat.auth.login(), /личных сообщениях/);
 
+  const newTG = client('telegram', {name:'Князь Алексей', reference:'f'.repeat(24)});
+  assert.equal((await newTG.auth.registerPreview('Князь Алексей')).name, 'Князь Алексей');
+  assert.equal(newTG.calls[0].url, '/api/auth/register/preview');
+  assert.equal(newTG.calls[0].headers.Authorization, undefined);
+  assert.equal(JSON.parse(newTG.calls[0].body).platform, 'telegram');
+  assert.equal(JSON.parse(newTG.calls[0].body).name, 'Князь Алексей');
+
+  const newVK = client('vk', {name:'Король Филипп',reference:'e'.repeat(24)});
+  await newVK.auth.registerPreview('Король Филипп');
+  assert.equal(newVK.calls[0].url, '/api/auth/register/preview');
+  assert.equal(JSON.parse(newVK.calls[0].body).platform, 'vk');
+  assert.equal(newVK.bridge, 1);
+
+  const confirmed = client('telegram', {token:'issued-session',account_id:'signed-account',name:'Князь Алексей'});
+  assert.equal((await confirmed.auth.registerConfirm('f'.repeat(24))).account_id, 'signed-account');
+  assert.equal(confirmed.calls[0].url, '/api/auth/register/confirm');
+  assert.equal(JSON.parse(confirmed.calls[0].body).reference, 'f'.repeat(24));
+  await confirmed.auth.profile();
+  assert.equal(confirmed.calls[1].headers.Authorization, 'Bearer issued-session');
+  await assert.rejects(() => confirmed.auth.registerConfirm('stale'), /Подтверждение устарело/);
+
   const invalid = client('anonymous');
   await assert.rejects(() => invalid.auth.login(), /Telegram или ВКонтакте/);
   assert.equal(invalid.calls.length, 0);
@@ -111,3 +132,9 @@ assert.match(sharedJS,/PrestolAuth.status\(\)/);
 assert.match(sharedHTML,/id="connected-platforms" hidden/);
 assert.match(sharedJS,/connectedAccounts:p.connected_accounts/);
 assert.match(sharedJS,/linked.telegram && linked.vk/);
+
+assert.match(sharedHTML,/id="start-registration"/);
+assert.match(sharedHTML,/id="character-name"/);
+assert.match(sharedHTML,/id="registration-confirm"/);
+assert.match(sharedJS,/PrestolAuth.registerPreview/);
+assert.match(sharedJS,/PrestolAuth.registerConfirm/);

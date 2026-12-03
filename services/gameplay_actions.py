@@ -62,8 +62,9 @@ async def execute_action(db, account_id, body):
         item_type, currency, price = (
             body.get("item_type"), body.get("currency"), body.get("price")
         )
-        if (item_type not in market_crud.ALLOWED_ITEM_TYPES or
-                currency not in ("GOLD", "DIAMOND") or
+        if (type(item_type) is not str or
+                item_type not in market_crud.ALLOWED_ITEM_TYPES or
+                type(currency) is not str or currency not in ("GOLD", "DIAMOND") or
                 type(price) is not int or not 1 <= price <= 1_000_000_000):
             raise ValueError("Invalid market offer")
         args = {"item_type": item_type, "currency": currency, "price": price}

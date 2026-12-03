@@ -1,6 +1,7 @@
 """Authentication HTTP routes. Mount explicitly on a trusted HTTPS backend."""
 import os
 from datetime import datetime, timezone
+from uuid import UUID
 from services.vk_auth import verify_vk_session, VKAuthError
 from aiohttp import web
 from sqlalchemy.exc import IntegrityError
@@ -344,15 +345,29 @@ async def raid_opponents(request):
     try:
         async with AsyncSessionLocal() as db:
             record = await authenticate_session(db, bearer(request))
-            rows = (await db.execute(
-                select(PlayerAccount.id, User.full_name, UserBase.hq_level, UserBase.shield_until)
+            after = request.query.get("after")
+            exact = request.query.get("target_account_id")
+            if after and exact:
+                raise ValueError("Conflicting opponent filters")
+            base_query = (select(PlayerAccount.id, User.full_name,
+                                 UserBase.hq_level, UserBase.shield_until)
                 .join(User, PlayerAccount.legacy_telegram_id == User.telegram_id)
                 .join(UserBase, UserBase.user_id == User.telegram_id)
-                .where(PlayerAccount.id != record.account_id)
-                .order_by(PlayerAccount.id).limit(20)
+                .where(PlayerAccount.id != record.account_id))
+            for value in (after, exact):
+                if value and str(UUID(value)) != value:
+                    raise ValueError("Invalid opponent cursor")
+            if after:
+                base_query = base_query.where(PlayerAccount.id > after)
+            if exact:
+                base_query = base_query.where(PlayerAccount.id == exact)
+            rows = (await db.execute(
+                base_query.order_by(PlayerAccount.id).limit(21)
             )).all()
+            next_after = rows[19].id if len(rows) > 20 and not exact else None
+            rows = rows[:20]
             now = datetime.now(timezone.utc).replace(tzinfo=None)
-            return web.json_response({"opponents": [
+            return web.json_response({"next_after": next_after, "opponents": [
                 {"account_id": row.id, "name": row.full_name[:80],
                  "castle_level": row.hq_level,
                  "shielded": bool(row.shield_until and row.shield_until > now)}

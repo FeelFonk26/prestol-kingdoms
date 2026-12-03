@@ -129,7 +129,7 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         action = json.loads(staged["keyboard"])["buttons"][0][0]["action"]
         done = await self.action(action["label"], event_id=13,
                                  payload=json.loads(action["payload"]))
-        self.assertIn("Запрос отправлен", done["message"])
+        self.assertIn("Запрос сохранён", done["message"])
         async with self.sessions() as db, db.begin():
             self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
             await approve_link_from_source(db, "telegram", 234, 123,
@@ -160,7 +160,7 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         action = json.loads(pending["keyboard"])["buttons"][0][0]["action"]
         confirmation = await self.action(action["label"], event_id=56,
                                          payload=json.loads(action["payload"]))
-        self.assertIn("Запрос отправлен", confirmation["message"])
+        self.assertIn("Запрос сохранён", confirmation["message"])
         async with self.sessions() as db, db.begin():
             await approve_link_from_source(db, "telegram", 441, 123,
                                            json.loads(action["payload"])["ref"])

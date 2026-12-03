@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ПРЕСТОЛ — интеграционная версия</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://unpkg.com/@vkontakte/vk-bridge@2.15.10/dist/browser.min.js"></script>
+<script src="platform-auth.js" defer></script><script src="shared-game.js" defer></script>
+</head><body>
+<div class="app-container" id="app-container" style="display:flex">
+<header class="top-header"><div class="user-meta"><span id="user-name">ПРЕСТОЛ</span><span id="empire-rank"></span></div>
+<div class="currency-group"><span class="currency-chip gold-chip">🪙 <span id="gold-val">—</span></span><span class="currency-chip diamond-chip">💎 <span id="diamond-val">—</span></span></div></header>
+<section style="padding:16px"><label for="link">Код привязки (необязательно)</label>
+<input id="link" autocomplete="off"><button class="btn btn-gold" id="login">Войти</button>
+<button class="btn btn-secondary" id="create" disabled>Привязать аккаунт</button>
+<p id="status" role="status" style="overflow-wrap:anywhere">Интеграционная версия: крепость и армия.</p></section>
+<main id="main-content" class="main-content" hidden></main>
+<nav class="bottom-nav"><button class="nav-btn active" data-tab="tab-base">🏰 Крепость</button><button class="nav-btn" data-tab="tab-army">⚔️ Казармы</button></nav>
+</div></body></html>

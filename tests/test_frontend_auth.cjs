@@ -103,6 +103,11 @@ async function run() {
   assert.equal(JSON.parse(confirmed.calls[0].body).reference, 'f'.repeat(24));
   await confirmed.auth.profile();
   assert.equal(confirmed.calls[1].headers.Authorization, 'Bearer issued-session');
+  const cancelled = client('vk');
+  await cancelled.auth.registerCancel('d'.repeat(24));
+  assert.equal(cancelled.calls[0].url, '/api/auth/register/cancel');
+  assert.equal(cancelled.calls[0].headers.Authorization, undefined);
+  assert.equal(JSON.parse(cancelled.calls[0].body).reference, 'd'.repeat(24));
   await assert.rejects(() => confirmed.auth.registerConfirm('stale'), /Подтверждение устарело/);
 
   const invalid = client('anonymous');

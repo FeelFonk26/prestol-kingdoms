@@ -70,7 +70,14 @@ async def consume_link(session: AsyncSession, token: str, platform: str, externa
     validate_identity(platform, external_id)
     if not isinstance(token, str) or len(token) != 43:
         raise ValueError("Invalid link token")
-    key = digest(token)
+    return await consume_link_from_hash(session, digest(token), platform, external_id)
+
+
+async def consume_link_from_hash(session: AsyncSession, key: str, platform: str, external_id: int) -> str:
+    """Internal: consume only a server-held hash from a verified pending chat flow."""
+    validate_identity(platform, external_id)
+    if not isinstance(key, str) or len(key) != 64:
+        raise ValueError("Invalid link hash")
     challenge = await session.get(LinkChallenge, key)
     now = now_utc()
     if not challenge or challenge.target_platform != platform or challenge.consumed_at or challenge.expires_at <= now:

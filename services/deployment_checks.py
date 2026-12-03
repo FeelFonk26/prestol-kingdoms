@@ -57,3 +57,35 @@ async def validate_world_connection(session_factory, expected_world_id: str):
         if binding is None or binding.world_id != expected_world_id:
             raise RuntimeError("Connected PostgreSQL does NOT match the approved world")
         return binding.world_id
+
+
+async def validate_world_schema(session_factory):
+    """Read-only, strict production schema guard before any API/bot startup.
+
+    A migration must install all expected ORM tables and columns up front.
+    Never silently create empty user data tables during boot.
+    """
+    from sqlalchemy import inspect
+    from core.database import Base
+    from database.models import user, base, army, market, battle, group, platform_identity  # noqa: F401
+    async with session_factory() as db:
+        connection = await db.connection()
+        def check(sync_connection):
+            inspector = inspect(sync_connection)
+            present = set(inspector.get_table_names())
+            required = set(Base.metadata.tables)
+            missing = required - present
+            if missing:
+                raise RuntimeError(
+                    "Production world is missing migrated tables: "
+                    + ", ".join(sorted(missing))
+                )
+            for name, table in Base.metadata.tables.items():
+                columns = {col["name"] for col in inspector.get_columns(name)}
+                expected = set(table.columns.keys())
+                if not expected.issubset(columns):
+                    raise RuntimeError(
+                        "Production world missing columns in " + name + ": "
+                        + ", ".join(sorted(expected - columns))
+                    )
+        await connection.run_sync(check)

@@ -4,6 +4,7 @@ let busy = false;
 let pending = null;
 let signedIn = false;
 let refreshing = false;
+let needsRefresh = false;
 const el = id => document.getElementById(id);
 function notice(message) { el('status').textContent = message; }
 function renderUserProfile() {
@@ -255,7 +256,7 @@ async function refresh() {
   renderUserProfile(); renderCitadel(); renderArmy(); tick();
 }
 async function act(action,args={}) {
-  if(busy || refreshing || !state) return;
+  if(busy || refreshing || needsRefresh || !state) return;
   if(pending && JSON.stringify([action,args]) !== pending.key) {
     notice('Сначала повторите предыдущую операцию.'); return;
   }
@@ -264,9 +265,18 @@ async function act(action,args={}) {
   try {
     const result=await PrestolAuth.action(action,args,pending.id);
     pending=null;
+    needsRefresh=true;
     notice(result.message);
-    await refresh();
-  } catch(e) {if(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) pending=null; notice('Не удалось завершить запрос: '+e.message);}
+    try {
+      await refresh();
+      needsRefresh=false;
+    } catch (syncError) {
+      notice(result.message+' — действие обработано, но данные пока не обновились. Новые покупки временно заблокированы.');
+    }
+  } catch(e) {
+    if(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) pending=null;
+    notice('Не удалось завершить запрос: '+e.message);
+  }
   finally {busy=false;}
 }
 window.recruitTroops=(troop_type,amount)=>act('train_troops',{troop_type,amount});
@@ -312,7 +322,7 @@ function tick(){
 async function syncVisible(){
   if(!state||busy||refreshing||document.hidden)return;
   refreshing=true;
-  try{await refresh();}catch(e){notice('Синхронизация недоступна: '+e.message);}
+  try{await refresh();needsRefresh=false;}catch(e){notice('Синхронизация недоступна: '+e.message);}
   finally{refreshing=false;}
 }
 setInterval(tick,1000);

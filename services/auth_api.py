@@ -227,8 +227,12 @@ async def player_profile(request):
             if player is None or player.army is None or player.base is None:
                 return web.json_response({"error": "character_not_created"}, status=409,
                                          headers={"Cache-Control": "no-store"})
+            identities = (await db.execute(select(PlatformIdentity).where(PlatformIdentity.account_id == account.id))).scalars().all()
+            connected = {identity.platform for identity in identities}
             return web.json_response({
                 "account_id": account.id,
+                "platform": record.platform,
+                "connected_accounts": {"telegram": "telegram" in connected, "vk": "vk" in connected},
                 "name": player.full_name,
                 "gold": player.gold_coins,
                 "diamonds": player.diamonds,

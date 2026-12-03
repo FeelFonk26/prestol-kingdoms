@@ -14,7 +14,7 @@ window.PrestolAuth = (() => {
       headers, credentials: 'omit', cache: 'no-store',
       ...(body === undefined ? {} : {body: JSON.stringify(body)})
     });
-    if (!response.ok) throw new Error('Ошибка авторизации: ' + response.status);
+    if (!response.ok) { const error = new Error('Ошибка сервера: ' + response.status); error.status = response.status; throw error; }
     return response.status === 204 ? null : response.json();
   }
   async function login(linkToken) {

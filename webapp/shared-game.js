@@ -9,7 +9,7 @@ const el = id => document.getElementById(id);
 function notice(message) { el('status').textContent = message; }
 function renderUserProfile() {
   const nameEl = document.getElementById('user-name');
-  if (nameEl) nameEl.innerText = state.user.name || 'Lord Commander';
+  if (nameEl) nameEl.innerText = state.user.name || 'Воин';
 
   const avatarInitial = document.getElementById('user-avatar');
   const avatarImg = document.getElementById('user-avatar-img');
@@ -37,7 +37,7 @@ function renderUserProfile() {
 
   const rankEl = document.getElementById('empire-rank');
   if (rankEl) {
-    rankEl.innerText = `Citadel Lv.${state.base.hq_level} • Fortress`;
+    rankEl.innerText = `Крепость • ур. ${state.base.hq_level}`;
   }
 
   // Live Currency Chips
@@ -52,7 +52,7 @@ function renderUserProfile() {
 function renderCitadel() {
   const hqPill = document.getElementById('hq-level-pill');
   if (hqPill) {
-    hqPill.innerHTML = `<img src="assets/hq_palace.png" class="clay-badge-mini" alt="HQ" /> HQ LEVEL ${state.base.hq_level}`;
+    hqPill.innerHTML = `<img src="assets/hq_palace.png" class="clay-badge-mini" alt="HQ" /> ЦИТАДЕЛЬ • УР. ${state.base.hq_level}`;
   }
 
   state.base.shield_active = Boolean(state.base.shield_until && state.base.shield_until > Date.now());
@@ -69,16 +69,16 @@ function renderCitadel() {
     const diffMs = state.base.shield_until - Date.now();
     const hrs = Math.floor(diffMs / 3600000);
     const mins = Math.floor((diffMs % 3600000) / 60000);
-    shieldRemStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+    shieldRemStr = hrs > 0 ? `${hrs}ч ${mins}м` : `${mins}м`;
   }
 
   const shieldPill = document.getElementById('shield-status-pill');
   if (shieldPill) {
     if (state.base.shield_active) {
-      shieldPill.innerHTML = `<img src="assets/shield.png" class="clay-badge-mini" alt="Shield" /> SHIELDED (${shieldRemStr || 'Active'})`;
+      shieldPill.innerHTML = `<img src="assets/shield.png" class="clay-badge-mini" alt="Shield" /> ЩИТ АКТИВЕН (${shieldRemStr || 'действует'})`;
       shieldPill.className = 'shield-status-pill shielded';
     } else {
-      shieldPill.innerHTML = `<span class="exposed-beacon"></span> EXPOSED`;
+      shieldPill.innerHTML = `<span class="exposed-beacon"></span> БЕЗ ЗАЩИТЫ`;
       shieldPill.className = 'shield-status-pill exposed';
     }
   }
@@ -135,7 +135,7 @@ function renderCitadel() {
   const missingHp = Math.max(0, state.base.max_wall_hp - state.base.wall_hp);
 
   if (missingHp === 0) {
-    if (repairLabel) repairLabel.innerText = 'Wall Perfect 100% ✓';
+    if (repairLabel) repairLabel.innerText = 'Стена цела на 100% ✓';
     if (repairTag) repairTag.style.display = 'none';
     if (btnRepair) {
       btnRepair.style.borderColor = 'rgba(16, 185, 129, 0.4)';
@@ -143,7 +143,7 @@ function renderCitadel() {
     }
   } else {
     const repairCost = Math.floor(missingHp * 0.5);
-    if (repairLabel) repairLabel.innerText = 'Repair';
+    if (repairLabel) repairLabel.innerText = 'Починить';
     if (repairTag) repairTag.style.display = 'inline-flex';
     if (costRepair) costRepair.innerText = repairCost.toLocaleString();
     if (btnRepair) {
@@ -166,10 +166,10 @@ function renderCitadel() {
   const btnShield = document.getElementById('btn-activate-shield');
   if (btnShield) {
     if (state.base.shield_active) {
-      btnShield.innerHTML = `<img src="assets/shield.png" class="clay-diamond-micro" alt="Shield" /> Active Peace Treaty (${shieldRemStr || 'Active'})`;
+      btnShield.innerHTML = `<img src="assets/shield.png" class="clay-diamond-micro" alt="Shield" /> Щит активен (${shieldRemStr || 'действует'})`;
       btnShield.disabled = true;
     } else {
-      btnShield.innerHTML = '10 <img src="assets/diamond.png" class="clay-diamond-micro" alt="Diamond" /> Activate Peace Shield';
+      btnShield.innerHTML = '10 <img src="assets/diamond.png" class="clay-diamond-micro" alt="Diamond" /> Активировать щит';
       btnShield.disabled = false;
     }
   }
@@ -185,17 +185,17 @@ function renderCitadel() {
     if (state.base.shield_active) {
       threatBox.className = 'citadel-threat-alert shielded-safe';
       if (threatIcon) threatIcon.innerText = '🛡️';
-      if (threatLabel) threatLabel.innerText = `THREAT STATUS: SHIELDED (${shieldRemStr || 'SAFE'})`;
+      if (threatLabel) threatLabel.innerText = `УГРОЗА: ПОД ЗАЩИТОЙ (${shieldRemStr || 'активен'})`;
       if (threatDesc) {
-        threatDesc.innerHTML = `Divine Peace Treaty is active (${shieldRemStr} left). <strong>0 🪙 Gold at risk</strong>. Rivals cannot attack your citadel!`;
+        threatDesc.innerHTML = `Защитный щит активен (осталось ${shieldRemStr}). <strong>0 🪙 под угрозой</strong>. Соперники не могут напасть на цитадель!`;
       }
     } else {
       const atRisk = Math.floor((state.user.gold || 0) * 0.70);
       threatBox.className = 'citadel-threat-alert';
       if (threatIcon) threatIcon.innerText = '⚠️';
-      if (threatLabel) threatLabel.innerText = 'THREAT STATUS: EXPOSED (HIGH RISK)';
+      if (threatLabel) threatLabel.innerText = 'УГРОЗА: КРЕПОСТЬ БЕЗ ЗАЩИТЫ';
       if (threatDesc) {
-        threatDesc.innerHTML = `Rivals can plunder up to <strong id="threat-at-risk">${atRisk.toLocaleString()} 🪙</strong> right now! 30% vault is permanently protected, but activate Divine Shield (10 💎) or upgrade wall to safeguard all!`;
+        threatDesc.innerHTML = `Враги могут забрать до <strong id="threat-at-risk">${atRisk.toLocaleString()} 🪙</strong>. Как минимум 30% золота останется у тебя. Активируй щит (10 💎) или укрепи стены!`;
       }
       if (threatAtRisk) {
         threatAtRisk.innerText = `${atRisk.toLocaleString()} 🪙`;
@@ -216,7 +216,7 @@ function renderArmy() {
   if (totalPowerEl) totalPowerEl.innerText = totalPower.toLocaleString();
 
   const barracksLvlEl = document.getElementById('barracks-lvl-num');
-  if (barracksLvlEl) barracksLvlEl.innerText = `Lv.${state.army.barracks_level}`;
+  if (barracksLvlEl) barracksLvlEl.innerText = `Ур. ${state.army.barracks_level}`;
 
   const maxCap = state.army.barracks_level * 150;
   const capPct = Math.min(100, Math.max(0, Math.round((totalTroops / maxCap) * 100)));
@@ -288,7 +288,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(!signedIn){await PrestolAuth.login(el('link').value.trim()||undefined); signedIn=true;}
       el('link').value='';
       const parts=await Promise.all(['citadel','barracks'].map(async name=>{
-        const r=await fetch('components/'+name+'.html');
+        const r=await fetch('components/'+name+'-ru.html');
         if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
         return r.text();
       }));

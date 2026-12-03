@@ -30,6 +30,17 @@ function client(platform, reply = { token: 'server-session', account_id: 'charac
 }
 
 async function run() {
+  const freshTG = client('telegram', {recognized: false});
+  assert.equal((await freshTG.auth.status()).recognized, false);
+  assert.equal(freshTG.calls[0].url, '/api/auth/status');
+  assert.equal(JSON.parse(freshTG.calls[0].body).platform, 'telegram');
+  assert.equal(freshTG.calls[0].headers.Authorization, undefined);
+
+  const returningVK = client('vk', {recognized: true});
+  assert.equal((await returningVK.auth.status()).recognized, true);
+  assert.equal(returningVK.bridge, 1);
+  assert.equal(JSON.parse(returningVK.calls[0].body).platform, 'vk');
+
   const tg = client('telegram');
   assert.equal(await tg.auth.login('my-link-code'), 'character-one');
   assert.equal(tg.ready, 1);

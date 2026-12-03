@@ -73,6 +73,13 @@ async function run() {
   await tg.auth.leaderboard('army');
   assert.equal(tg.calls[8].url, '/api/player/leaderboard?mode=army');
   assert.equal(tg.calls[8].headers.Authorization, 'Bearer server-session');
+  await tg.auth.market();
+  assert.equal(tg.calls[9].url, '/api/player/market');
+  assert.equal(tg.calls[9].headers.Authorization, 'Bearer server-session');
+  await tg.auth.action('market_buy', {listing_id:7}, 'market-request-id');
+  assert.deepEqual(JSON.parse(tg.calls[10].body),
+    {listing_id:7,action:'market_buy',request_id:'market-request-id'});
+
 
   const vk = client('vk');
   await vk.auth.login();
@@ -163,7 +170,7 @@ assert.match(sharedJS,/PrestolAuth.registerPreview/);
 assert.match(sharedJS,/PrestolAuth.registerConfirm/);
 const rewards = fs.readFileSync(path.join(__dirname, '../webapp/components/rewards-ru.html'), 'utf8');
 assert.match(sharedHTML,/data-tab="tab-rewards"/);
-assert.match(sharedJS,/'rewards','raids'\].map/);
+assert.match(sharedJS,/'rewards','raids','market'\].map/);
 assert.match(sharedJS,/PrestolAuth.action/);
 assert.match(sharedJS,/act\('claim_daily'\)/);
 assert.match(sharedJS,/act\('buy_vip',\{plan_key:plan\}\)/);
@@ -175,9 +182,19 @@ assert.match(rewards,/id="btn-vip-7d"/);
 assert.match(rewards,/id="btn-vip-28d"/);
 
 
+const marketHTML = fs.readFileSync(path.join(__dirname, '../webapp/components/market-ru.html'), 'utf8');
+assert.match(sharedHTML,/data-tab="tab-market"/);
+assert.match(sharedJS,/PrestolAuth.market\(\)/);
+assert.match(sharedJS,/act\('market_sell', \{item_type, price, currency\}\)/);
+assert.match(sharedJS,/market_cancel/);
+assert.match(sharedJS,/market_buy/);
+assert.match(marketHTML,/id="market-listings"/);
+assert.match(marketHTML,/id="btn-market-sell"/);
+assert.match(marketHTML,/id="market-inventory"/);
+
 const raids = fs.readFileSync(path.join(__dirname, '../webapp/components/raids-ru.html'), 'utf8');
 assert.match(sharedHTML,/data-tab="tab-raids"/);
-assert.match(sharedJS,/'raids'\].map/);
+assert.match(sharedJS,/'raids','market'\].map/);
 assert.match(sharedJS,/PrestolAuth.opponents\(cursor\)/);
 assert.match(sharedJS,/PrestolAuth.battleHistory\(\)/);
 assert.match(sharedJS,/act\('raid', \{target_account_id:target.account_id\}\)/);

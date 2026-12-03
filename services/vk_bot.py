@@ -5,6 +5,8 @@ import secrets
 import hashlib
 import aiohttp
 import re
+from uuid import uuid5, NAMESPACE_URL
+from services.gameplay_actions import execute_action
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 from database.models.platform_identity import PlatformIdentity
@@ -49,6 +51,9 @@ VK_CONTINUE = "🏰 Продолжить моего персонажа"
 VK_EXISTING = "🔗 У меня уже есть персонаж"
 VK_LINK_TG = "🔗 Привязать Telegram"
 VK_PROFILE = "👤 Профиль"
+VK_DAILY = "🎁 Ежедневная награда"
+VK_VIP = "👑 VIP"
+VK_RECHARGE = "📯 Восстановить рог"
 VK_CONFIRM = "✅ Подтвердить привязку"
 VK_CANCEL = "❌ Отмена"
 VK_MENU = "↩️ В меню"
@@ -82,6 +87,8 @@ def _menu(state):
             _keyboard(
                 _url_button("🎮 Продолжить игру", f"https://vk.com/app{settings.VK_APP_ID}"),
                 [_text_button(VK_PROFILE), _text_button(VK_LINK_TG)],
+                [_text_button(VK_DAILY), _text_button(VK_VIP)],
+                _text_button(VK_RECHARGE),
                 _text_button("Запросы привязки"),
             )
         )
@@ -104,6 +111,18 @@ def _menu(state):
         "Как начнём?",
         _keyboard(_text_button(VK_CREATE), _text_button(VK_EXISTING))
     )
+
+
+def verified_vk_action_id(uid: int, message: dict) -> str:
+    """Deterministic receipt key derived from trusted VK update metadata.
+
+    Never accept a request_id from client-supplied payload, which would permit
+    arbitrary replays or accidental duplicate VIP purchases.
+    """
+    message_id = message.get("id") or message.get("conversation_message_id")
+    if type(message_id) is not int or message_id <= 0 or type(uid) is not int or uid <= 0:
+        raise ValueError("Cannot verify VK message identity for an economic action")
+    return str(uuid5(NAMESPACE_URL, f"prestol:vk:message:{uid}:{message_id}"))
 
 
 async def _send_vk(http, uid, message, text, keyboard):
@@ -140,8 +159,13 @@ async def handle_platform_message(http, message, uid, content):
     Never use this mode with the original live SQLite game still active.
     """
     words = content.strip()
+    game_payload = None
     try:
         payload = json.loads(message.get("payload") or "{}")
+        if isinstance(payload, dict) and payload.get("game_action") in ("buy_vip", "recharge_horn"):
+            # The VK update verifies sender identity; the payload chooses only
+            # a server-validated action/plan. There is no client-supplied UID.
+            game_payload = (payload["game_action"], payload.get("plan_key"))
         if isinstance(payload, dict) and payload.get("link_action") in ("confirm", "cancel"):
             label = VK_CONFIRM if payload["link_action"] == "confirm" else VK_CANCEL
             words = f"{label} {payload.get('ref')}"
@@ -233,6 +257,42 @@ async def handle_platform_message(http, message, uid, content):
                     f"🏰 Крепость: уровень {profile.castle_level}\n⚔️ Войска: {profile.troops:,}\n\n"
                     f"🔗 Telegram {tg} | ВКонтакте {vk}")
             keyboard = _keyboard(_text_button(VK_LINK_TG), _text_button(VK_MENU, color="secondary"))
+        elif words == VK_DAILY or game_payload:
+            if game_payload:
+                action, plan = game_payload
+            else:
+                action, plan = "claim_daily", None
+            request_id = verified_vk_action_id(uid, message)
+            async with AsyncSessionLocal() as db, db.begin():
+                ready = await entry_state(db, "vk", uid)
+                if ready.status != "ready" or not ready.account_id:
+                    raise ValueError("Создай или восстанови персонажа перед получением награды")
+                payload_action = {"action": action, "request_id": request_id}
+                if action == "buy_vip":
+                    payload_action["plan_key"] = plan
+                result = await execute_action(db, ready.account_id, payload_action)
+            body, keyboard = _menu(ready)
+            body = (result["message"] + "\n\n"
+                    + f"🪙 Золото: {result['gold']:,} | 💎 Алмазы: {result['diamonds']:,}"
+                    + "\n\n" + body)
+        elif words == VK_VIP:
+            body = ("👑 Королевский VIP\n\n"
+                    "Удвоенная ежедневная награда и +50% к добыче шахты.\n"
+                    "Покупка только за игровые алмазы. Выбери план:")
+            keyboard = _keyboard(
+                _text_button("✅ 2 дня · 100 💎", payload={"game_action":"buy_vip","plan_key":"2d"}),
+                _text_button("✅ 7 дней · 300 💎", payload={"game_action":"buy_vip","plan_key":"7d"}),
+                _text_button("✅ 28 дней · 1000 💎", payload={"game_action":"buy_vip","plan_key":"28d"}),
+                _text_button(VK_MENU),
+            )
+        elif words == VK_RECHARGE:
+            body = ("📯 Восстановить один боевой рог за 3 игровых алмаза?\n"
+                    "При максимальном запасе покупка не спишет алмазы.")
+            keyboard = _keyboard(
+                _text_button("✅ Восстановить 1 рог · 3 💎",
+                             payload={"game_action":"recharge_horn"}),
+                _text_button(VK_MENU),
+            )
         elif words == VK_LINK_TG:
             async with AsyncSessionLocal() as db, db.begin():
                 token, target = await issue_link_from_chat(db, "vk", uid)

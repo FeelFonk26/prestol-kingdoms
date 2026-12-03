@@ -252,9 +252,22 @@ function renderArmy() {
 
 async function refresh() {
   const p = await PrestolAuth.profile();
-  state = {user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip},
+  state = {connectedAccounts:p.connected_accounts || {}, user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip},
     base:{...p.base,turret_level:p.base.defense_turret_level,shield_until:Date.parse(p.shield_until)||null,last_collected:Date.parse(p.last_collected_at)||null},
     army:{...p.army,infantry:p.army.infantry_count,archers:p.army.archer_count,siege:p.army.siege_count}};
+  const linked = state.connectedAccounts;
+  const linkedLabel = el('connected-platforms');
+  if (linkedLabel) {
+    linkedLabel.hidden = false;
+    linkedLabel.textContent = '🔗 Аккаунты: Telegram ' + (linked.telegram ? '✅' : '❌') +
+      ' | ВКонтакте ' + (linked.vk ? '✅' : '❌');
+  }
+  const linkButton = el('create');
+  if (linkButton) {
+    linkButton.hidden = Boolean(linked.telegram && linked.vk);
+    linkButton.disabled = Boolean(linked.telegram && linked.vk);
+    linkButton.textContent = p.platform === 'vk' ? '🔗 Привязать Telegram' : '🔗 Привязать ВКонтакте';
+  }
   renderUserProfile(); renderCitadel(); renderArmy(); tick();
 }
 async function act(action,args={}) {
@@ -345,8 +358,8 @@ document.addEventListener('DOMContentLoaded',()=>{
       await refresh();
       el('login').hidden=true;
       el('chat-entry').hidden=true;
-      el('create').hidden=false;
-      el('create').disabled=false;
+      el('create').hidden=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
+      el('create').disabled=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
       el('main-content').hidden=false;
       el('game-nav').hidden=false;
       notice('Вход выполнен');

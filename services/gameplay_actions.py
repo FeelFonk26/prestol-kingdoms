@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 from database.models.user import User
 from database.models.platform_identity import PlayerAccount, GameplayReceipt
 from database.crud import army_crud, base_crud, user_crud
+from services.battle_engine import execute_attack, recharge_war_horn
 from services.platform_accounts import digest, now_utc
 
 ACTIONS = {
@@ -18,6 +19,7 @@ ACTIONS = {
     "collect_mine": base_crud.collect_mine,
     "activate_shield": base_crud.activate_shield,
     "claim_daily": user_crud.claim_daily_reward,
+    "recharge_horn": recharge_war_horn,
 }
 
 async def execute_action(db, account_id, body):
@@ -25,7 +27,7 @@ async def execute_action(db, account_id, body):
         raise ValueError("Invalid request")
     request_id = str(UUID(body["request_id"]))
     action = body.get("action")
-    if not isinstance(action, str) or action not in (*ACTIONS, "train_troops", "buy_vip"):
+    if not isinstance(action, str) or action not in (*ACTIONS, "train_troops", "buy_vip", "raid"):
         raise ValueError("Invalid action")
     args = {}
     if action == "train_troops":
@@ -38,24 +40,77 @@ async def execute_action(db, account_id, body):
         if not isinstance(plan, str) or plan not in user_crud.VIP_PLANS:
             raise ValueError("Invalid membership plan")
         args = {"plan_key": plan}
+    elif action == "raid":
+        target_id = body.get("target_account_id")
+        if not isinstance(target_id, str):
+            raise ValueError("Invalid target account")
+        try:
+            target_id = str(UUID(target_id))
+        except (TypeError, ValueError):
+            raise ValueError("Invalid target account")
+        if target_id == account_id:
+            raise ValueError("Cannot attack own character")
+        args = {"target_account_id": target_id}
     fingerprint = digest(json.dumps([action, args], sort_keys=True))
-    account = (await db.execute(select(PlayerAccount).where(PlayerAccount.id == account_id).with_for_update())).scalar_one_or_none()
-    if account is None or account.legacy_telegram_id is None:
-        raise ValueError("Character not created")
+    if action == "raid":
+        # Lock BOTH account rows in a single stable order before users.
+        # Opposing raids A→B and B→A must not form a deadlock cycle,
+        # and other game actions share the same account-level serialization.
+        all_accounts = (await db.execute(select(PlayerAccount).where(
+            PlayerAccount.id.in_([account_id, args["target_account_id"]])
+        ).order_by(PlayerAccount.id).with_for_update())).scalars().all()
+        by_account = {row.id: row for row in all_accounts}
+        account = by_account.get(account_id)
+        opponent = by_account.get(args["target_account_id"])
+        if account is None or opponent is None or (
+                account.legacy_telegram_id is None or opponent.legacy_telegram_id is None):
+            raise ValueError("Both characters must exist before an attack")
+        if account.legacy_telegram_id == opponent.legacy_telegram_id:
+            raise ValueError("Cannot raid own linked character")
+    else:
+        account = (await db.execute(select(PlayerAccount).where(
+            PlayerAccount.id == account_id).with_for_update())).scalar_one_or_none()
+        if account is None or account.legacy_telegram_id is None:
+            raise ValueError("Character not created")
+
     receipt = await db.get(GameplayReceipt, (account_id, request_id))
     if receipt:
         if receipt.payload_hash != fingerprint:
             raise ValueError("Request ID conflict")
         return json.loads(receipt.response_json)
-    player = (await db.execute(select(User).where(User.telegram_id == account.legacy_telegram_id)
-        .options(selectinload(User.army), selectinload(User.base)).with_for_update())).scalar_one_or_none()
-    if player is None or player.army is None or player.base is None:
-        raise ValueError("Character incomplete")
-    handler = (army_crud.train_troops if action == "train_troops" else
-               user_crud.buy_vip if action == "buy_vip" else ACTIONS[action])
-    result = await handler(db, player, **args, commit=False)
-    response = {"ok": result[0], "message": result[-1], "gold": player.gold_coins,
-                "diamonds": player.diamonds, "troops": player.army.total_troops}
+    if action == "raid":
+        # A single transaction covers loot transfer, both armies/walls,
+        # battle log AND the idempotency receipt. Never call battle.commit().
+        users = (await db.execute(select(User).where(
+            User.telegram_id.in_([account.legacy_telegram_id, opponent.legacy_telegram_id])
+        ).order_by(User.telegram_id)
+        .options(selectinload(User.army), selectinload(User.base))
+        .with_for_update())).scalars().all()
+        by_user = {user.telegram_id: user for user in users}
+        player = by_user.get(account.legacy_telegram_id)
+        defender = by_user.get(opponent.legacy_telegram_id)
+        if not player or not defender or not player.army or not player.base or not defender.army or not defender.base:
+            raise ValueError("Character data incomplete")
+        ok, message, outcome = await execute_attack(
+            db, player, defender, commit=False, already_locked=True)
+        response = {"ok": ok, "message": message, "gold": player.gold_coins,
+                    "diamonds": player.diamonds, "troops": player.army.total_troops,
+                    "raid_horns": player.raid_horns,
+                    "victory": outcome.is_victory if outcome else None,
+                    "loot_gold": outcome.loot_gold if outcome else 0,
+                    "loot_diamonds": outcome.loot_diamonds if outcome else 0,
+                    "defender_account_id": opponent.id}
+    else:
+        player = (await db.execute(select(User).where(User.telegram_id == account.legacy_telegram_id)
+            .options(selectinload(User.army), selectinload(User.base)).with_for_update())).scalar_one_or_none()
+        if player is None or player.army is None or player.base is None:
+            raise ValueError("Character incomplete")
+        handler = (army_crud.train_troops if action == "train_troops" else
+                   user_crud.buy_vip if action == "buy_vip" else ACTIONS[action])
+        result = await handler(db, player, **args, commit=False)
+        response = {"ok": result[0], "message": result[-1], "gold": player.gold_coins,
+                    "diamonds": player.diamonds, "troops": player.army.total_troops,
+                    "raid_horns": player.raid_horns}
     db.add(GameplayReceipt(account_id=account_id, request_id=request_id,
         payload_hash=fingerprint, response_json=json.dumps(response), created_at=now_utc()))
     await db.flush()

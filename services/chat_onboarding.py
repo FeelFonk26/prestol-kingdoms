@@ -128,6 +128,9 @@ async def stage_link_from_chat(
     preview = await preview_link_from_chat(db, token, target_platform, target_id)
     challenge = await db.get(LinkChallenge, digest(token))
     pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
+    if marker:
+        await db.delete(marker)
     if pending:
         pending.token_hash = challenge.token_hash
         pending.expires_at = challenge.expires_at
@@ -151,6 +154,18 @@ async def confirm_staged_link_from_chat(
     pending = await db.get(ChatLinkPending, (target_platform, target_id))
     if not pending or pending.expires_at <= now_utc():
         raise ValueError("No active request")
+    challenge = await db.get(LinkChallenge, pending.token_hash)
+    if not challenge or challenge.consumed_at or challenge.expires_at <= now_utc() or challenge.target_platform != target_platform:
+        raise ValueError("Invalid request")
+    # Persist approval using a separate row keyed by the verified target.
+    marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
+    if marker:
+        marker.token_hash = pending.token_hash
+        marker.expires_at = pending.expires_at
+    else:
+        db.add(ChatLinkPending(platform="approved_" + target_platform, external_id=target_id,
+                               token_hash=pending.token_hash, expires_at=pending.expires_at))
+    await db.flush()
     return EntryState("awaiting_owner")
 
 
@@ -164,6 +179,9 @@ async def approve_link_from_source(db: AsyncSession, source_platform: str, sourc
     pending = (await db.execute(select(ChatLinkPending).where(
         ChatLinkPending.platform == target_platform,
         ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
+    marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
+    if marker is None or pending is None or marker.token_hash != pending.token_hash or marker.expires_at <= now_utc():
+        raise ValueError("Target approval required")
     if source is None or pending is None:
         raise ValueError("No pending request")
     challenge = await db.get(LinkChallenge, pending.token_hash)
@@ -198,6 +216,7 @@ async def approve_link_from_source(db: AsyncSession, source_platform: str, sourc
     player = await get_user(db, key)
     if player is None:
         raise ValueError("Linked player unavailable")
+    await db.delete(marker)
     await db.delete(pending)
     await db.flush()
     return EntryState("ready", player.full_name, account_id)
@@ -209,6 +228,9 @@ async def cancel_staged_link_from_chat(
     """Cancel just this target user's pending confirmation."""
     validate_identity(target_platform, target_id)
     pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
+    if marker:
+        await db.delete(marker)
     if pending:
         await db.delete(pending)
-        await db.flush()
+    await db.flush()

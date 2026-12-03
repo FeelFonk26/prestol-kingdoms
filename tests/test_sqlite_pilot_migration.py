@@ -70,7 +70,7 @@ class MigrationSafetyTests(SQLitePilotFixture, unittest.TestCase):
 
     def test_broken_army_reference_detected(self):
         with sqlite3.connect(self.path) as conn:
-            conn.execute('INSERT INTO user_armies (user_id) VALUES (4321)')
+            conn.execute('INSERT INTO user_armies (user_id, infantry_count, archer_count, siege_count, barracks_level) VALUES (4321, 10, 5, 0, 1)')
         with self.assertRaisesRegex(ValueError, "Broken foreign keys"):
             inspect_source(self.path)
 
@@ -103,8 +103,11 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
                     user.User.full_name, user.User.gold_coins,
                     user.User.diamonds))).all()
                 self.assertEqual(rows, [(40123, "Тестовый король", 9999, 17)])
-                a = (await db.execute(select(army.UserArmy))).scalar_one()
-                self.assertEqual((a.infantry_count, a.archer_count, a.siege_count), (13,4,2))
+                troops = (await db.execute(select(
+                    army.UserArmy.infantry_count,
+                    army.UserArmy.archer_count,
+                    army.UserArmy.siege_count))).one()
+                self.assertEqual(tuple(troops), (13, 4, 2))
                 self.assertEqual((await db.execute(select(base.UserBase.hq_level))).scalar_one(), 5)
                 self.assertEqual((await db.execute(select(market.MarketItem.id))).scalar_one(), 12)
                 self.assertEqual((await db.execute(select(battle.BattleLog.id))).scalar_one(), 19)

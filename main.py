@@ -13,7 +13,7 @@ from middlewares.rate_limit import ThrottlingMiddleware
 from middlewares.auth_check import AuthAndDatabaseMiddleware
 from handlers import register_all_routers
 
-async def start_render_health_server() -> None:
+async def start_render_health_server() -> web.AppRunner | None:
     port_str = settings.PORT
     if not port_str:
         if settings.ENABLE_PLATFORM_AUTH:
@@ -38,8 +38,11 @@ async def start_render_health_server() -> None:
         await runner.setup()
         site = web.TCPSite(runner, "0.0.0.0", port)
         await site.start()
-        logger.info(f"Render Web Service port binding detected & listening on port {port}")
+        logger.info(f"Prestol API listening on port {port}")
+        return runner
     except Exception as e:
+        if "runner" in locals():
+            await runner.cleanup()
         if settings.ENABLE_PLATFORM_AUTH:
             raise
         logger.warning(f"Could not bind to Render PORT: {e}")
@@ -78,6 +81,10 @@ async def main() -> None:
     # 1. Initialize Database Schema
     await init_db()
 
+    # Bind API routes before exposing a Mini App button in Telegram.
+    # A missing port or static file must never leave the bot pointing at a dead UI.
+    api_runner = await start_render_health_server()
+
     # 2. Setup Bot & Dispatcher
     bot = Bot(
         token=settings.BOT_TOKEN,
@@ -115,10 +122,7 @@ async def main() -> None:
     from services.shield_notifier import run_shield_expiration_monitor
     asyncio.create_task(run_shield_expiration_monitor(bot))
 
-    # 7. Start Render Port Binding (Required if deployed as a Render Web Service)
-    await start_render_health_server()
-
-    logger.info("PikoBot is active and polling updates...")
+    logger.info("Prestol bot is active and polling updates...")
     from services.vk_bot import run_vk_bot
     vk_task = asyncio.create_task(run_vk_bot())
     try:
@@ -126,6 +130,8 @@ async def main() -> None:
     finally:
         vk_task.cancel()
         await asyncio.gather(vk_task, return_exceptions=True)
+        if api_runner is not None:
+            await api_runner.cleanup()
 
 if __name__ == "__main__":
     try:

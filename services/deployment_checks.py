@@ -27,7 +27,7 @@ def validate_deployment(settings):
         raise RuntimeError("VK_APP_ID and VK_APP_SECRET are required for VK Mini App login")
     if not getattr(settings, "API_ONLY", False) and (not settings.VK_COMMUNITY_TOKEN or not settings.VK_GROUP_ID):
         raise RuntimeError("VK community token and group ID are required for the dual-platform bot")
-    if getattr(settings, "ENVIRONMENT", "development").lower() == "production":
+    if getattr(settings, "ENVIRONMENT", "development").lower() == "production" or bot_only:
         supplied = getattr(settings, "EXPECTED_WORLD_ID", "")
         try:
             if str(UUID(supplied)) != supplied:

@@ -22,6 +22,13 @@ async def handle_message(http, message):
     uid = message.get("from_id")
     if type(uid) is not int or uid <= 0 or message.get("peer_id") != uid or message.get("out"):
         return
+    # Respond to explicit entry commands only; VK delivers every private message here.
+    # Otherwise normal player messages would trigger repeated welcome spam.
+    text = message.get("text", "")
+    if not isinstance(text, str) or text.strip().casefold() not in (
+        "/start", "start", "начать", "играть", "меню", "помощь", "/help"
+    ):
+        return
     keyboard = {"inline": True, "buttons": [[{"action": {
         "type": "open_link", "label": "👑 Играть",
         "link": f"https://vk.com/app{settings.VK_APP_ID}"

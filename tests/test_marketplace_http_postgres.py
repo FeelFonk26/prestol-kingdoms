@@ -1,4 +1,5 @@
 """Real PostgreSQL HTTP market actions shared by linked Telegram/VK identities."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -187,6 +188,28 @@ class SharedMarketHTTPTests(unittest.IsolatedAsyncioTestCase):
             headers={"Authorization": "Bearer " + self.buyer_tg})
         self.assertEqual((await profile.json())["inventory"],
                          [{"type": "SHIELD", "available": 1, "reserved": 0}])
+
+    async def test_two_simultaneous_minicli_buy_requests_charge_linked_hero_once(self):
+        status, offered = await self.action(self.seller_tg, "market_sell",
+            item_type="SHIELD", currency="GOLD", price=40)
+        self.assertEqual(status, 200)
+        self.assertTrue(offered["ok"], offered)
+        listing_id = (await self.overview(self.buyer_vk))["listings"][0]["id"]
+
+        tg_result, vk_result = await asyncio.wait_for(asyncio.gather(
+            self.action(self.buyer_tg, "market_buy", listing_id=listing_id),
+            self.action(self.buyer_vk, "market_buy", listing_id=listing_id),
+        ), timeout=20)
+        self.assertEqual((tg_result[0], vk_result[0]), (200, 200))
+        self.assertEqual(int(tg_result[1]["ok"]) + int(vk_result[1]["ok"]), 1)
+        async with self.sessions() as db:
+            seller = await db.get(user.User, 601)
+            buyer = await db.get(user.User, 602)
+            self.assertEqual((seller.gold_coins, buyer.gold_coins), (1040, 960))
+            self.assertEqual(
+                (await db.execute(select(market.OwnedItem))).scalar_one().owner_id, 602)
+            self.assertEqual(
+                (await db.execute(select(market.MarketEscrow))).scalars().all(), [])
 
     async def test_cancel_in_vk_replays_in_tg_without_duplicating_item(self):
         status, sold = await self.action(self.seller_tg, "market_sell",

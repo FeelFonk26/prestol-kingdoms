@@ -14,7 +14,23 @@ window.PrestolAuth = (() => {
       headers, credentials: 'omit', cache: 'no-store',
       ...(body === undefined ? {} : {body: JSON.stringify(body)})
     });
-    if (!response.ok) { const error = new Error('Ошибка сервера: ' + response.status); error.status = response.status; throw error; }
+    if (!response.ok) {
+      let code;
+      try { code = (await response.json()).error; } catch (_) {}
+      const messages = {
+        account_conflict: 'Оба аккаунта уже содержат разных персонажей. Автоматическая привязка без потери прогресса пока недоступна. Ни один персонаж не изменён.',
+        link_failed: 'Код привязки недействителен, уже использован или истёк. Создайте новый код на исходной платформе.',
+        authentication_failed: 'Не удалось подтвердить вход. Закройте приложение и откройте его заново.',
+        vk_unavailable: 'Авторизация ВКонтакте ещё не настроена на сервере.',
+        unauthorized: 'Сессия истекла. Закройте приложение и войдите заново.',
+        transaction_backend_required: 'Игровые действия недоступны: сервер базы данных не готов.',
+        action_rejected: 'Действие отклонено сервером. Проверьте ресурсы и попробуйте снова.',
+      };
+      const error = new Error(messages[code] || 'Ошибка сервера: ' + response.status);
+      error.status = response.status;
+      error.code = code;
+      throw error;
+    }
     return response.status === 204 ? null : response.json();
   }
   async function login(linkToken) {

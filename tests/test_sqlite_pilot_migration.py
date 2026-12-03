@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from core.database import Base
 from database.models import army, base, battle, group, market, platform_identity, user
 from scripts.sqlite_to_postgres_pilot import inspect_source, connect_readonly, copy_snapshot, archive_table
+from scripts.verify_postgres_copy import verify_copy
 
 
 class SQLitePilotFixture:
@@ -109,6 +110,45 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
             await conn.execute(text('DROP DATABASE "' + self.dbname + '" WITH (FORCE)'))
         await self.admin.dispose()
         SQLitePilotFixture.tearDown(self)
+
+
+    async def test_cutover_verifier_detects_balance_corruption_with_identical_counts(self):
+        counts = inspect_source(self.path)
+        await copy_snapshot(self.path, self.target_url, counts)
+        exact = await verify_copy(self.path, self.target_url)
+        self.assertEqual(exact, counts)
+        pg = create_async_engine(self.target_url)
+        try:
+            async with pg.begin() as con:
+                await con.execute(text("UPDATE users SET gold_coins=1 WHERE telegram_id=40123"))
+        finally:
+            await pg.dispose()
+        with self.assertRaisesRegex(ValueError, "Data mismatch in users"):
+            await verify_copy(self.path, self.target_url)
+
+    async def test_cutover_verifier_detects_lost_api_receipts(self):
+        counts = inspect_source(self.path)
+        await copy_snapshot(self.path, self.target_url, counts)
+        pg = create_async_engine(self.target_url)
+        try:
+            async with pg.begin() as con:
+                await con.execute(text("DELETE FROM pilot_legacy_sqlite_archive"))
+        finally:
+            await pg.dispose()
+        with self.assertRaisesRegex(ValueError, "Archived legacy API data differs"):
+            await verify_copy(self.path, self.target_url)
+
+    async def test_cutover_verifier_refuses_extra_legacy_rows(self):
+        counts = inspect_source(self.path)
+        await copy_snapshot(self.path, self.target_url, counts)
+        pg = create_async_engine(self.target_url)
+        try:
+            async with pg.begin() as con:
+                await con.execute(text("INSERT INTO group_settings (chat_id, title, is_active, drops_enabled, total_messages) VALUES (-888, 'unverified', true, true, 1)"))
+        finally:
+            await pg.dispose()
+        with self.assertRaisesRegex(ValueError, "Record count mismatch in group_settings"):
+            await verify_copy(self.path, self.target_url)
 
     async def test_real_postgres_copy_and_refuse_overwrite(self):
         counts = inspect_source(self.path)

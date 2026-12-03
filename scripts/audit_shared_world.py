@@ -7,12 +7,15 @@ stamp through both credentials. It never edits services, Nginx or game data.
 """
 import argparse
 import asyncio
+import os
 from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
+
+os.environ.setdefault("BOT_TOKEN", "offline-db-audit-only")
 from database.models.platform_identity import SharedWorldBinding
 
 

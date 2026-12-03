@@ -1,0 +1,40 @@
+<!-- Shared, server-authoritative P2P market for TG and VK Mini Apps. -->
+<section id="tab-market" class="tab-pane" aria-label="Рынок игроков">
+  <div class="tab-guide-banner">
+    <div class="guide-icon">🏪</div>
+    <div class="guide-text">
+      <h4>Королевский рынок</h4>
+      <p>Один рынок для Telegram и ВКонтакте. Предмет резервируется при выставлении, а оплата и передача проходят одной транзакцией.</p>
+    </div>
+  </div>
+  <div class="section-heading"><h3>Выставить предмет</h3></div>
+  <div class="infra-row-card">
+    <div class="infra-card-body">
+      <div class="infra-content-block" style="width:100%">
+        <p>Продать можно только свободный предмет из своего инвентаря. Торговля за алмазы доступна VIP.</p>
+        <label for="market-type">Предмет</label>
+        <select id="market-type" style="width:100%;padding:11px;border-radius:9px;margin:5px 0 12px" disabled>
+          <option>Загрузка предметов…</option>
+        </select>
+        <label for="market-price">Цена</label>
+        <input id="market-price" type="number" min="1" max="1000000000" step="1" inputmode="numeric"
+          placeholder="Цена от 1 до 1 000 000 000"
+          style="width:100%;box-sizing:border-box;padding:11px;border-radius:9px;margin:5px 0 12px">
+        <label for="market-currency">Валюта</label>
+        <select id="market-currency" style="width:100%;padding:11px;border-radius:9px;margin:5px 0 12px">
+          <option value="GOLD">🪙 Золото</option>
+          <option value="DIAMOND">💎 Алмазы (VIP)</option>
+        </select>
+        <button id="btn-market-sell" class="btn btn-gold" type="button" disabled>📦 Выставить на продажу</button>
+      </div>
+    </div>
+  </div>
+  <div class="section-heading"><h3>Мой инвентарь</h3></div>
+  <ul id="market-inventory" aria-label="Доступные и зарезервированные предметы"></ul>
+  <div class="section-heading">
+    <h3>Предложения игроков</h3>
+  </div>
+  <button id="btn-market-refresh" class="btn btn-secondary" type="button">🔄 Обновить рынок</button>
+  <p id="market-status" role="status" aria-live="polite">Загружаем актуальные объявления…</p>
+  <div id="market-listings" aria-label="Подтверждённые объявления рынка"></div>
+</section>

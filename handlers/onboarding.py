@@ -1,0 +1,178 @@
+"""Chat-first registration in Telegram, never creating accounts on /start.
+
+Only enabled after the Telegram bot is safely switched to the same PostgreSQL
+as the VK bot/Mini Apps. Pilot API_ONLY=True does not poll Telegram.
+"""
+import html
+import re
+
+from aiogram import F, Router
+from aiogram.types import (
+    CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo,
+)
+from sqlalchemy.exc import IntegrityError
+
+from core.config import settings
+from core.database import AsyncSessionLocal
+from services.chat_onboarding import (
+    EntryState, entry_state, create_from_chat, issue_link_from_chat,
+    stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
+)
+from services.platform_accounts import AccountConflict
+
+router = Router(name="chat-onboarding")
+
+DEEP_LINK_RE = re.compile(r"^bind_([A-Za-z0-9_-]{43})$")
+
+
+def keyboard(state: EntryState) -> InlineKeyboardMarkup:
+    if state.status == "ready":
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="👑 Продолжить игру",
+                                  web_app=WebAppInfo(url=settings.MINI_APP_URL))],
+            [InlineKeyboardButton(text="🔗 Привязать ВКонтакте",
+                                  callback_data="onb:issue")],
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⚔️ Создать персонажа" if state.status == "new"
+                              else "🏰 Продолжить моего персонажа",
+                              callback_data="onb:create")],
+        [InlineKeyboardButton(text="🔗 У меня уже есть персонаж в ВК",
+                              callback_data="onb:existing")],
+    ])
+
+
+def welcome(state: EntryState) -> str:
+    if state.status == "ready":
+        return (f"👑 <b>С возвращением, {html.escape(state.name or 'воин')}!</b>\n\n"
+                "Твоё королевство ждёт. Можешь продолжить игру или привязать ВКонтакте.")
+    if state.status == "legacy":
+        return (f"👑 <b>Мы нашли твоего персонажа, {html.escape(state.name or 'воин')}!</b>\n\n"
+                "Продолжи игру, чтобы восстановить связь с аккаунтом, сохранив "
+                "золото, армию и крепость.")
+    if state.status == "incomplete":
+        return ("👑 <b>ПРЕСТОЛ | Война королевств</b>\n\n"
+                "Мы нашли твою учётную запись без завершённого персонажа. "
+                "Нажми «Продолжить», чтобы закончить создание.")
+    return ("👑 <b>ПРЕСТОЛ | Война королевств</b>\n\n"
+            "Построй крепость, собери армию и завоюй престол.\n"
+            "Один персонаж — общий прогресс во ВКонтакте и Telegram.\n\n"
+            "<b>Как начнём?</b>")
+
+
+async def send_entry(message: Message, argument: str = "") -> None:
+    if not settings.ENABLE_PLATFORM_AUTH or message.chat.type != "private":
+        raise ValueError("Chat onboarding is private-only and requires shared-platform mode")
+    who = message.from_user.id
+    if argument.startswith("bind_"):
+        match = DEEP_LINK_RE.fullmatch(argument)
+        if match is None:
+            await message.answer("Ссылка привязки повреждена. Получи новую в ВК.")
+            return
+        try:
+            async with AsyncSessionLocal() as db, db.begin():
+                preview = await stage_link_from_chat(
+                    db, match.group(1), "telegram", who
+                )
+        except AccountConflict:
+            await message.answer(
+                "⚠️ В Telegram уже есть другой персонаж. Мы не будем "
+                "автоматически объединять двух героев и рисковать прогрессом."
+            )
+            return
+        except ValueError:
+            await message.answer(
+                "⚠️ Код недействителен, уже использован или истёк. "
+                "Получи новую ссылку в сообщениях ВК."
+            )
+            return
+        await message.answer(
+            "🔗 <b>Подтвердить привязку</b>\n\n"
+            f"Найден персонаж: <b>{html.escape(preview.name or 'Воин')}</b>.\n"
+            "Привязать его к текущему Telegram-аккаунту?",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅ Подтвердить", callback_data="onb:confirm")],
+                [InlineKeyboardButton(text="❌ Отмена", callback_data="onb:cancel")],
+            ]), parse_mode="HTML"
+        )
+        return
+    async with AsyncSessionLocal() as db:
+        state = await entry_state(db, "telegram", who)
+    await message.answer(welcome(state), reply_markup=keyboard(state), parse_mode="HTML")
+
+
+async def _reply(call: CallbackQuery, text: str, kb=None) -> None:
+    if call.message is None:
+        return
+    try:
+        await call.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    except Exception:
+        # Old message may be uneditable; reply in the same private chat.
+        await call.message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.callback_query(F.data.startswith("onb:"))
+async def onboarding_callback(call: CallbackQuery):
+    if not settings.ENABLE_PLATFORM_AUTH or not call.message or call.message.chat.type != "private":
+        await call.answer("Недоступно", show_alert=True)
+        return
+    await call.answer()
+    uid = call.from_user.id
+    action = (call.data or "").removeprefix("onb:")
+    try:
+        if action == "create":
+            async with AsyncSessionLocal() as db, db.begin():
+                state = await create_from_chat(db, "telegram", uid)
+            await _reply(call, "✅ <b>Твой персонаж готов!</b>\n\n"
+                         f"👑 {html.escape(state.name or 'Воин')}\n"
+                         "Королевство доступно для игры.", keyboard(state))
+        elif action == "issue":
+            async with AsyncSessionLocal() as db, db.begin():
+                token, target = await issue_link_from_chat(db, "telegram", uid)
+            if target != "vk":
+                raise ValueError("Wrong linking direction")
+            await _reply(
+                call, "🔗 <b>Привязка ВКонтакте</b>\n\n"
+                "Открой сообщения сообщества «ПРЕСТОЛ | Война королевств» "
+                "во ВКонтакте. Нажми «У меня уже есть персонаж» и "
+                "отправь боту одноразовый код одним сообщением.\n\n"
+                f"<code>{html.escape(token)}</code>\n\n"
+                "Код действует 5 минут. Не передавай его другим.",
+                InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")]
+                ])
+            )
+        elif action == "existing":
+            await _reply(
+                call, "🔗 <b>У тебя уже есть герой во ВКонтакте?</b>\n\n"
+                "Открой сообщения сообщества ВК, где ты играешь, "
+                "нажми «Привязать Telegram» и перейди по одноразовой ссылке. "
+                "Вернувшись сюда, подтверди найденного персонажа.\n\n"
+                "Не нажимай «Создать», чтобы не получить второго героя.",
+                InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")]
+                ])
+            )
+        elif action == "confirm":
+            async with AsyncSessionLocal() as db, db.begin():
+                state = await confirm_staged_link_from_chat(db, "telegram", uid)
+            await _reply(call, "✅ <b>Аккаунты связаны!</b>\n\n"
+                         "ВКонтакте и Telegram теперь используют одно королевство.",
+                         keyboard(state))
+        elif action == "cancel":
+            async with AsyncSessionLocal() as db, db.begin():
+                await cancel_staged_link_from_chat(db, "telegram", uid)
+            await _reply(call, "Привязка отменена. Твой персонаж не изменён.",
+                         InlineKeyboardMarkup(inline_keyboard=[
+                             [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")]
+                         ]))
+        elif action == "menu":
+            async with AsyncSessionLocal() as db:
+                state = await entry_state(db, "telegram", uid)
+            await _reply(call, welcome(state), keyboard(state))
+    except AccountConflict:
+        await _reply(call, "⚠️ На обеих платформах уже есть разные персонажи. "
+                     "Автоматически объединять их опасно; ни один не изменён.")
+    except (ValueError, IntegrityError):
+        await _reply(call, "⚠️ Действие не выполнено. Код мог устареть или "
+                     "аккаунт уже привязан. Открой /start и попробуй снова.")

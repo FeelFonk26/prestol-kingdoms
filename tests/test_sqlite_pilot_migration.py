@@ -22,6 +22,7 @@ from scripts.verify_postgres_copy import verify_copy
 from scripts.stamp_verified_world import stamp_verified_world, file_sha256
 from scripts.make_quiescent_snapshot import create_quiescent_snapshot, require_quiescent_services
 from scripts.audit_shared_world import verify_both_connections
+from scripts.prepare_verified_cutover import prepare_verified_cutover
 def world_env(db_url, *, world, role):
     return {
         "DATABASE_URL": db_url,
@@ -165,6 +166,40 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
         await self.admin.dispose()
         SQLitePilotFixture.tearDown(self)
 
+
+
+    async def test_one_step_offline_cutover_preserves_source_and_stamps_target(self):
+        original = self.path.read_bytes()
+        backups = Path(self.temp.name) / "private-copies"
+        count = 0
+        def stopped():
+            nonlocal count
+            count += 1
+        snapshot, world, reports = await prepare_verified_cutover(
+            self.path, self.target_url, backups, check_services=stopped
+        )
+        self.assertEqual(count, 3)
+        self.assertEqual(inspect_source(snapshot), reports)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(snapshot.stat().st_mode & 0o077, 0)
+        self.assertEqual(await verify_copy(snapshot, self.target_url), reports)
+        engine = create_async_engine(self.target_url)
+        try:
+            sessions = async_sessionmaker(engine, expire_on_commit=False)
+            self.assertEqual(await validate_world_connection(sessions, world), world)
+            await validate_world_schema(sessions)
+        finally:
+            await engine.dispose()
+
+    async def test_one_step_offline_cutover_refuses_running_old_writer(self):
+        backups = Path(self.temp.name) / "no-writing"
+        def running():
+            raise RuntimeError("legacy writer is still active")
+        with self.assertRaisesRegex(RuntimeError, "still active"):
+            await prepare_verified_cutover(
+                self.path, self.target_url, backups, check_services=running
+            )
+        self.assertFalse(backups.exists())
 
     async def test_cutover_verifier_detects_balance_corruption_with_identical_counts(self):
         counts = inspect_source(self.path)

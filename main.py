@@ -63,6 +63,9 @@ async def set_default_commands(bot: Bot) -> None:
 async def main() -> None:
     logger.info("Starting PikoBot initialization...")
 
+    from services.deployment_checks import validate_deployment
+    validate_deployment(settings)
+
     # 1. Initialize Database Schema
     await init_db()
 

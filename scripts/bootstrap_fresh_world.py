@@ -56,7 +56,7 @@ async def bootstrap_fresh_world(target_url: str) -> str:
                 SELECT c.relname
                   FROM pg_catalog.pg_class AS c
                   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
-                 WHERE n.nspname NOT LIKE 'pg\\_%' ESCAPE '\\'
+                 WHERE LEFT(n.nspname, 3) <> 'pg_'
                    AND n.nspname <> 'information_schema'
                    AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
                  LIMIT 1

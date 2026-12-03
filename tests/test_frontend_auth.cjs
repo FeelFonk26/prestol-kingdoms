@@ -160,7 +160,7 @@ assert.match(sharedJS,/PrestolAuth.registerPreview/);
 assert.match(sharedJS,/PrestolAuth.registerConfirm/);
 const rewards = fs.readFileSync(path.join(__dirname, '../webapp/components/rewards-ru.html'), 'utf8');
 assert.match(sharedHTML,/data-tab="tab-rewards"/);
-assert.match(sharedJS,/'rewards'\].map/);
+assert.match(sharedJS,/'rewards','raids'\].map/);
 assert.match(sharedJS,/PrestolAuth.action/);
 assert.match(sharedJS,/act\('claim_daily'\)/);
 assert.match(sharedJS,/act\('buy_vip',\{plan_key:plan\}\)/);

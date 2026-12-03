@@ -350,3 +350,38 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await db.get(platform_identity.PlatformIdentity, ("vk", 44321)))
         status, probe = await self.post("/api/auth/status", identity)
         self.assertEqual((status, probe["recognized"]), (200, False))
+
+    async def test_pvp_targets_paginate_and_require_signed_game_session(self):
+        for uid in range(51000, 51025):
+            await self.create("telegram", uid)
+        status, signed = await self.login("telegram", 51000)
+        self.assertEqual(status, 200)
+        headers = {"Authorization": "Bearer " + signed["token"]}
+        for path in ("/api/player/opponents", "/api/player/battles"):
+            response = await self.client.get(path)
+            self.assertEqual(response.status, 401)
+        first_response = await self.client.get("/api/player/opponents", headers=headers)
+        self.assertEqual(first_response.status, 200)
+        first = await first_response.json()
+        self.assertEqual(len(first["opponents"]), 20)
+        self.assertTrue(first["next_after"])
+        self.assertNotIn(signed["account_id"],
+                         [item["account_id"] for item in first["opponents"]])
+        second_response = await self.client.get(
+            "/api/player/opponents?after=" + first["next_after"],
+            headers=headers)
+        self.assertEqual(second_response.status, 200)
+        second = await second_response.json()
+        self.assertEqual(len(second["opponents"]), 4)
+        self.assertIsNone(second["next_after"])
+        first_ids = {item["account_id"] for item in first["opponents"]}
+        second_ids = {item["account_id"] for item in second["opponents"]}
+        self.assertFalse(first_ids.intersection(second_ids))
+        target = second["opponents"][0]["account_id"]
+        exact = await self.client.get(
+            "/api/player/opponents?target_account_id=" + target,
+            headers=headers)
+        self.assertEqual([row["account_id"] for row in
+                          (await exact.json())["opponents"]], [target])
+        battles = await self.client.get("/api/player/battles", headers=headers)
+        self.assertEqual((await battles.json())["battles"], [])

@@ -7,6 +7,7 @@ import html
 import re
 
 from aiogram import F, Router
+from aiogram.filters import Command, CommandObject
 from aiogram.types import (
     CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo,
 )
@@ -17,6 +18,7 @@ from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     EntryState, entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
+    approve_link_from_source,
 )
 from services.platform_accounts import AccountConflict
 
@@ -164,9 +166,7 @@ async def onboarding_callback(call: CallbackQuery):
         elif action == "confirm":
             async with AsyncSessionLocal() as db, db.begin():
                 state = await confirm_staged_link_from_chat(db, "telegram", uid)
-            await _reply(call, "✅ <b>Аккаунты связаны!</b>\n\n"
-                         "ВКонтакте и Telegram теперь используют одно королевство.",
-                         keyboard(state))
+            await _reply(call, f"Запрос ожидает владельца. В исходном боте отправь /approve {uid}.")
         elif action == "cancel":
             async with AsyncSessionLocal() as db, db.begin():
                 await cancel_staged_link_from_chat(db, "telegram", uid)
@@ -184,3 +184,16 @@ async def onboarding_callback(call: CallbackQuery):
     except (ValueError, IntegrityError):
         await _reply(call, "⚠️ Действие не выполнено. Код мог устареть или "
                      "аккаунт уже привязан. Открой /start и попробуй снова.")
+
+
+@router.message(Command("approve"), F.chat.type == "private")
+async def approve_owner(message: Message, command: CommandObject):
+    if not settings.ENABLE_PLATFORM_AUTH:
+        return
+    try:
+        target = int(command.args or "")
+        async with AsyncSessionLocal() as db, db.begin():
+            state = await approve_link_from_source(db, "telegram", message.from_user.id, target)
+        await message.answer("✅ Аккаунты связаны.", reply_markup=keyboard(state))
+    except (ValueError, IntegrityError):
+        await message.answer("Запрос недействителен или конфликтует с существующим персонажем.")

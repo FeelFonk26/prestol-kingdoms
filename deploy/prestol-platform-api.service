@@ -10,7 +10,7 @@ Type=simple
 User=prestol
 Group=prestol
 WorkingDirectory=/opt/prestol-platform-pilot
-EnvironmentFile=/etc/prestol/pilot.env
+EnvironmentFile=/etc/prestol-platform-api.env
 ExecStart=/opt/prestol-platform-pilot/.venv/bin/python main.py
 Restart=on-failure
 RestartSec=5
@@ -18,7 +18,7 @@ TimeoutStopSec=30
 NoNewPrivileges=true
 PrivateTmp=true
 # The API is bound to 127.0.0.1:8099 via pilot.env.
-# Secrets are loaded from root-managed /etc/prestol/pilot.env and never committed.
+# Secrets are loaded from root:prestol 0640 /etc/prestol-platform-api.env and never committed.
 
 [Install]
 WantedBy=multi-user.target

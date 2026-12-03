@@ -64,7 +64,7 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
         btn = answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
         self.assertEqual(btn.web_app.url, settings.MINI_APP_URL)
         self.assertEqual(
-            answer.await_args.kwargs["reply_markup"].inline_keyboard[1][0].callback_data,
+            answer.await_args.kwargs["reply_markup"].inline_keyboard[1][1].callback_data,
             "onb:issue"
         )
 

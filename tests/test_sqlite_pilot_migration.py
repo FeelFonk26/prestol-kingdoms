@@ -262,7 +262,7 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(stamp["source_snapshot_sha256"], file_sha256(self.path))
         finally:
             await engine.dispose()
-        with self.assertRaisesRegex(ValueError, "Record count mismatch|Extra destination records"):
+        with self.assertRaisesRegex(ValueError, "World already stamped"):
             await stamp_verified_world(self.path, self.target_url)
 
     async def test_incomplete_migrated_schema_blocks_world_start(self):
@@ -279,6 +279,21 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
                 await validate_world_schema(sessions)
         finally:
             await engine.dispose()
+
+    async def test_reverifying_stamped_world_rejects_tampered_backup_fingerprint(self):
+        counts = inspect_source(self.path)
+        await copy_snapshot(self.path, self.target_url, counts)
+        await stamp_verified_world(self.path, self.target_url)
+        self.assertEqual(await verify_copy(self.path, self.target_url), counts)
+        engine = create_async_engine(self.target_url)
+        try:
+            async with engine.begin() as con:
+                await con.execute(text(
+                    "UPDATE platform_world_binding SET source_snapshot_sha256='tampered'"))
+        finally:
+            await engine.dispose()
+        with self.assertRaisesRegex(ValueError, "World binding does not match"):
+            await verify_copy(self.path, self.target_url)
 
     async def test_world_stamp_never_stamps_tampered_copy(self):
         counts = inspect_source(self.path)

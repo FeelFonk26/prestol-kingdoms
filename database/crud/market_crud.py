@@ -1,9 +1,9 @@
-from datetime import datetime, timedelta
-from typing import Sequence
+"""Ownership-backed marketplace. Legacy listings without escrow are never redeemable."""
 from sqlalchemy import select, desc
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, MarketItem
+from database.models.market import OwnedItem, MarketEscrow
 from database.crud.army_crud import lock_players
 
 ALLOWED_ITEM_TYPES = {
@@ -13,47 +13,131 @@ ALLOWED_ITEM_TYPES = {
     "RESOURCE_PACK": "💰 Treasure Chest (+25,000 Gold)",
 }
 
-async def get_active_listings(session: AsyncSession, limit: int = 10) -> Sequence[MarketItem]:
+
+def _postgres(session):
+    return session.get_bind().dialect.name == "postgresql"
+
+
+async def get_active_listings(session: AsyncSession, limit: int = 10):
     stmt = (
         select(MarketItem)
+        .join(MarketEscrow, MarketEscrow.listing_id == MarketItem.id)
+        .join(OwnedItem, OwnedItem.id == MarketEscrow.item_id)
         .options(selectinload(MarketItem.seller))
-        .where(MarketItem.is_active == True)
-        .order_by(desc(MarketItem.created_at))
-        .limit(limit)
+        .where(MarketItem.is_active.is_(True),
+               OwnedItem.owner_id == MarketItem.seller_id,
+               OwnedItem.item_type == MarketItem.item_type)
+        .order_by(desc(MarketItem.created_at), desc(MarketItem.id))
+        .limit(max(1, min(limit, 100)))
     )
-    res = await session.execute(stmt)
-    return res.scalars().all()
-
-async def create_market_listing(
-    session: AsyncSession,
-    user: User,
-    item_type: str,
-    currency: str,
-    price: int
-) -> tuple[bool, str]:
-    # No owned-item inventory exists yet. Never mint goods through listings.
-    return False, "Продажа временно недоступна: требуется подтверждение владения предметом."
+    return (await session.execute(stmt)).scalars().all()
 
 
-async def buy_market_item(session: AsyncSession, buyer: User, listing_id: int) -> tuple[bool, str]:
-    stmt = (
-        select(MarketItem)
-        .options(selectinload(MarketItem.seller))
-        .where(MarketItem.id == listing_id, MarketItem.is_active == True)
-    )
-    if session.get_bind().dialect.name != "postgresql":
+async def create_market_listing(session: AsyncSession, user: User, item_type: str,
+                                currency: str, price: int) -> tuple[bool, str]:
+    if not _postgres(session):
         return False, "Для безопасной торговли требуется PostgreSQL."
-    stmt = stmt.execution_options(populate_existing=True).with_for_update()
-    res = await session.execute(stmt)
-    item = res.scalar_one_or_none()
-    
-    if not item:
-        return False, "Item not found or already purchased!"
-    
-    if item.seller_id == buyer.telegram_id:
-        return False, "You cannot buy your own listed item!"
-    
-    if item.seller is None or item.price <= 0 or item.currency not in ("GOLD", "DIAMOND"):
-        return False, "Некорректное предложение."
-    # Legacy listings have no ownership proof or escrow. Do not redeem them.
-    return False, "Предложение не подтверждено инвентарём."
+    if item_type not in ALLOWED_ITEM_TYPES or currency not in ("GOLD", "DIAMOND"):
+        return False, "Неизвестный предмет или валюта."
+    if type(price) is not int or not 1 <= price <= 1_000_000_000:
+        return False, "Цена должна быть от 1 до 1 000 000 000."
+    try:
+        seller = (await lock_players(session, user))[0]
+        if currency == "DIAMOND" and not seller.is_vip:
+            return False, "Торговля за алмазы доступна только VIP."
+        available = (await session.execute(
+            select(OwnedItem)
+            .outerjoin(MarketEscrow, MarketEscrow.item_id == OwnedItem.id)
+            .where(OwnedItem.owner_id == seller.telegram_id,
+                   OwnedItem.item_type == item_type, MarketEscrow.item_id.is_(None))
+            .order_by(OwnedItem.id).with_for_update(of=OwnedItem, skip_locked=True)
+            .limit(1)
+        )).scalar_one_or_none()
+        if available is None:
+            return False, "Нет свободного предмета этого типа в инвентаре."
+        listing = MarketItem(seller_id=seller.telegram_id, item_type=item_type,
+                             item_name=ALLOWED_ITEM_TYPES[item_type],
+                             currency=currency, price=price, quantity=1, is_active=True)
+        session.add(listing)
+        await session.flush()
+        session.add(MarketEscrow(listing_id=listing.id, item_id=available.id))
+        await session.commit()
+        return True, f"Предмет выставлен на рынок: объявление #{listing.id}."
+    except Exception:
+        await session.rollback()
+        raise
+
+
+async def buy_market_item(session: AsyncSession, buyer: User,
+                          listing_id: int) -> tuple[bool, str]:
+    if not _postgres(session):
+        return False, "Для безопасной торговли требуется PostgreSQL."
+    if type(listing_id) is not int or listing_id <= 0:
+        return False, "Некорректное объявление."
+    try:
+        listing = (await session.execute(
+            select(MarketItem).where(MarketItem.id == listing_id)
+            .with_for_update()
+        )).scalar_one_or_none()
+        if listing is None or not listing.is_active:
+            return False, "Объявление недоступно."
+        if listing.seller_id == buyer.telegram_id:
+            return False, "Нельзя покупать собственный предмет."
+        if (listing.item_type not in ALLOWED_ITEM_TYPES or
+                listing.currency not in ("GOLD", "DIAMOND") or
+                listing.price <= 0 or listing.quantity != 1):
+            return False, "Некорректное предложение."
+        escrow = await session.get(MarketEscrow, listing.id)
+        if escrow is None:
+            return False, "Предложение не подтверждено инвентарём."
+        owned = await session.get(OwnedItem, escrow.item_id)
+        if (owned is None or owned.owner_id != listing.seller_id or
+                owned.item_type != listing.item_type):
+            return False, "Предмет продавца не подтверждён."
+        seller = await session.get(User, listing.seller_id)
+        if seller is None:
+            return False, "Продавец недоступен."
+        locked_buyer, locked_seller = await lock_players(session, buyer, seller)
+        field = "gold_coins" if listing.currency == "GOLD" else "diamonds"
+        if getattr(locked_buyer, field) < listing.price:
+            return False, "Недостаточно средств."
+        setattr(locked_buyer, field, getattr(locked_buyer, field) - listing.price)
+        setattr(locked_seller, field, getattr(locked_seller, field) + listing.price)
+        owned.owner_id = locked_buyer.telegram_id
+        listing.is_active = False
+        await session.delete(escrow)
+        await session.commit()
+        return True, "Покупка завершена. Предмет добавлен в инвентарь."
+    except Exception:
+        await session.rollback()
+        raise
+
+
+async def cancel_market_listing(session: AsyncSession, seller: User,
+                                listing_id: int) -> tuple[bool, str]:
+    if not _postgres(session):
+        return False, "Для безопасной торговли требуется PostgreSQL."
+    if type(listing_id) is not int or listing_id <= 0:
+        return False, "Некорректное объявление."
+    try:
+        listing = (await session.execute(
+            select(MarketItem).where(MarketItem.id == listing_id)
+            .with_for_update()
+        )).scalar_one_or_none()
+        if listing is None or not listing.is_active:
+            return False, "Объявление уже закрыто."
+        if listing.seller_id != seller.telegram_id:
+            return False, "Это не ваше объявление."
+        escrow = await session.get(MarketEscrow, listing.id)
+        if escrow is None:
+            return False, "Нельзя отменить неподтверждённое объявление."
+        owned = await session.get(OwnedItem, escrow.item_id)
+        if owned is None or owned.owner_id != seller.telegram_id:
+            return False, "Владение предметом не подтверждено."
+        listing.is_active = False
+        await session.delete(escrow)
+        await session.commit()
+        return True, "Продажа отменена, предмет снова доступен."
+    except Exception:
+        await session.rollback()
+        raise

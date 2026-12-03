@@ -431,6 +431,39 @@ async def raid_history(request):
                                  headers={"Cache-Control": "no-store"})
 
 
+async def marketplace_overview(request):
+    """One escrow-backed, authenticated market view for both Mini Apps."""
+    from database.crud.market_crud import get_active_listings, ALLOWED_ITEM_TYPES
+    try:
+        async with AsyncSessionLocal() as db:
+            record = await authenticate_session(db, bearer(request))
+            account = await db.get(PlayerAccount, record.account_id)
+            if account is None or account.legacy_telegram_id is None:
+                raise ValueError("Character unavailable")
+            own = account.legacy_telegram_id
+            listings = await get_active_listings(db, limit=30)
+            inventory = await inventory_summary(db, own)
+            return web.json_response({
+                "inventory": inventory,
+                "item_types": ALLOWED_ITEM_TYPES,
+                "listings": [
+                    {
+                        "id": listing.id,
+                        "type": listing.item_type,
+                        "name": listing.item_name,
+                        "currency": listing.currency,
+                        "price": listing.price,
+                        "seller_name": listing.seller.full_name if listing.seller else "Игрок",
+                        "mine": listing.seller_id == own,
+                    }
+                    for listing in listings
+                ],
+            }, headers={"Cache-Control": "no-store"})
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+
+
 async def gameplay_action(request):
     from services.gameplay_actions import execute_action
     try:
@@ -449,6 +482,7 @@ async def gameplay_action(request):
 def register_auth_routes(app):
     app.router.add_post("/api/player/action", gameplay_action)
     app.router.add_get("/api/player/profile", player_profile)
+    app.router.add_get("/api/player/market", marketplace_overview)
     app.router.add_get("/api/player/opponents", raid_opponents)
     app.router.add_get("/api/player/battles", raid_history)
     app.router.add_get("/api/player/leaderboard", public_leaderboard)

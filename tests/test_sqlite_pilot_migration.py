@@ -22,7 +22,18 @@ from scripts.verify_postgres_copy import verify_copy
 from scripts.stamp_verified_world import stamp_verified_world, file_sha256
 from scripts.make_quiescent_snapshot import create_quiescent_snapshot, require_quiescent_services
 from scripts.audit_shared_world import verify_both_connections
-from tests.test_shared_world_audit import env as world_env
+def world_env(db_url, *, world, role):
+    return {
+        "DATABASE_URL": db_url,
+        "ENABLE_PLATFORM_AUTH": "true",
+        "ENVIRONMENT": "production",
+        "EXPECTED_WORLD_ID": world,
+        "BOT_ONLY": "true" if role == "bot" else "false",
+        "API_ONLY": "false" if role == "bot" else "true",
+        "PORT": "0" if role == "bot" else "8099",
+        "API_BIND_HOST": "127.0.0.1",
+    }
+
 from services.deployment_checks import validate_world_connection
 from database.models.platform_identity import SharedWorldBinding
 from sqlalchemy.ext.asyncio import async_sessionmaker

@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     VK_GROUP_ID: int = 0
     ENABLE_PLATFORM_AUTH: bool = False
     API_ONLY: bool = False  # Pilot mode: API and Mini App, no Telegram/VK polling
+    BOT_ONLY: bool = False  # TG+VK polling, no HTTP listener; shares approved PostgreSQL
     PORT: int = 0
     API_BIND_HOST: str = "127.0.0.1"  # Production VPS: expose only through HTTPS reverse proxy
 

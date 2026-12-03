@@ -34,7 +34,7 @@ async def get_active_listings(session: AsyncSession, limit: int = 10):
 
 
 async def create_market_listing(session: AsyncSession, user: User, item_type: str,
-                                currency: str, price: int) -> tuple[bool, str]:
+                                currency: str, price: int, *, commit: bool = True) -> tuple[bool, str]:
     if not _postgres(session):
         return False, "Для безопасной торговли требуется PostgreSQL."
     if item_type not in ALLOWED_ITEM_TYPES or currency not in ("GOLD", "DIAMOND"):
@@ -61,7 +61,10 @@ async def create_market_listing(session: AsyncSession, user: User, item_type: st
         session.add(listing)
         await session.flush()
         session.add(MarketEscrow(listing_id=listing.id, item_id=available.id))
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         return True, f"Предмет выставлен на рынок: объявление #{listing.id}."
     except Exception:
         await session.rollback()
@@ -69,18 +72,33 @@ async def create_market_listing(session: AsyncSession, user: User, item_type: st
 
 
 async def buy_market_item(session: AsyncSession, buyer: User,
-                          listing_id: int) -> tuple[bool, str]:
+                          listing_id: int, *, commit: bool = True) -> tuple[bool, str]:
     if not _postgres(session):
         return False, "Для безопасной торговли требуется PostgreSQL."
     if type(listing_id) is not int or listing_id <= 0:
         return False, "Некорректное объявление."
     try:
+        # Lock users in stable ID order BEFORE the listing. This matches other
+        # game actions and avoids buyer/seller cross-purchase deadlocks.
+        candidate_seller_id = (await session.execute(
+            select(MarketItem.seller_id).where(MarketItem.id == listing_id)
+        )).scalar_one_or_none()
+        if candidate_seller_id is None:
+            return False, "Объявление недоступно."
+        if candidate_seller_id == buyer.telegram_id:
+            return False, "Нельзя покупать собственный предмет."
+        seller = await session.get(User, candidate_seller_id)
+        if seller is None:
+            return False, "Продавец недоступен."
+        locked_buyer, locked_seller = await lock_players(session, buyer, seller)
         listing = (await session.execute(
             select(MarketItem).where(MarketItem.id == listing_id)
             .execution_options(populate_existing=True).with_for_update()
         )).scalar_one_or_none()
         if listing is None or not listing.is_active:
             return False, "Объявление недоступно."
+        if listing.seller_id != locked_seller.telegram_id:
+            return False, "Продавец объявления изменился."
         if listing.seller_id == buyer.telegram_id:
             return False, "Нельзя покупать собственный предмет."
         if (listing.item_type not in ALLOWED_ITEM_TYPES or
@@ -94,10 +112,6 @@ async def buy_market_item(session: AsyncSession, buyer: User,
         if (owned is None or owned.owner_id != listing.seller_id or
                 owned.item_type != listing.item_type):
             return False, "Предмет продавца не подтверждён."
-        seller = await session.get(User, listing.seller_id)
-        if seller is None:
-            return False, "Продавец недоступен."
-        locked_buyer, locked_seller = await lock_players(session, buyer, seller)
         field = "gold_coins" if listing.currency == "GOLD" else "diamonds"
         if getattr(locked_buyer, field) < listing.price:
             return False, "Недостаточно средств."
@@ -112,11 +126,17 @@ async def buy_market_item(session: AsyncSession, buyer: User,
             ).values(owner_id=locked_buyer.telegram_id)
         )
         if transfer.rowcount != 1:
+            # A caller-owned transaction must abort all pending currency changes.
+            if not commit:
+                raise ValueError("Ownership changed during purchase")
             await session.rollback()
             return False, "Предмет изменился во время покупки. Попробуйте позже."
         listing.is_active = False
         await session.delete(escrow)
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         return True, "Покупка завершена. Предмет добавлен в инвентарь."
     except Exception:
         await session.rollback()
@@ -130,9 +150,10 @@ async def cancel_market_listing(session: AsyncSession, seller: User,
     if type(listing_id) is not int or listing_id <= 0:
         return False, "Некорректное объявление."
     try:
+        await lock_players(session, seller)
         listing = (await session.execute(
             select(MarketItem).where(MarketItem.id == listing_id)
-            .with_for_update()
+            .execution_options(populate_existing=True).with_for_update()
         )).scalar_one_or_none()
         if listing is None or not listing.is_active:
             return False, "Объявление уже закрыто."
@@ -146,7 +167,10 @@ async def cancel_market_listing(session: AsyncSession, seller: User,
             return False, "Владение предметом не подтверждено."
         listing.is_active = False
         await session.delete(escrow)
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         return True, "Продажа отменена, предмет снова доступен."
     except Exception:
         await session.rollback()

@@ -1,0 +1,70 @@
+// Lightweight integration tests for signed platform identity selection.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../webapp/platform-auth.js'), 'utf8');
+
+function client(platform, reply = { token: 'server-session', account_id: 'character-one' }, status = 200) {
+  const calls = [];
+  let ready = 0, bridge = 0;
+  const window = platform === 'telegram'
+    ? { Telegram: { WebApp: { initData: 'verified-by-server', ready: () => { ready++; } } } }
+    : platform === 'vk'
+    ? { vkBridge: { send: async method => { assert.equal(method, 'VKWebAppInit'); bridge++; } } }
+    : {};
+  const sandbox = {
+    window, URLSearchParams,
+    location: { search: platform === 'vk'
+      ? '?vk_app_id=54935736&vk_user_id=123&vk_ts=123&sign=from-vk' : '' },
+    fetch: async (url, init) => {
+      calls.push({url, ...init});
+      return {ok: status >= 200 && status < 300, status,
+        json: async () => reply};
+    },
+  };
+  vm.runInNewContext(source, sandbox);
+  return { auth: sandbox.window.PrestolAuth, calls,
+    get ready() { return ready; }, get bridge() { return bridge; } };
+}
+
+async function run() {
+  const tg = client('telegram');
+  assert.equal(await tg.auth.login('my-link-code'), 'character-one');
+  assert.equal(tg.ready, 1);
+  assert.equal(tg.calls[0].url, '/api/auth/link/telegram');
+  assert.deepEqual(JSON.parse(tg.calls[0].body),
+    {initData: 'verified-by-server', link_token: 'my-link-code'});
+  assert.equal(await tg.auth.me().then(x => x.account_id), 'character-one');
+  assert.equal(tg.calls[1].headers.Authorization, 'Bearer server-session');
+  await tg.auth.action('train_troops', {troop_type: 'infantry', amount: 10}, 'same-request');
+  assert.equal(tg.calls[2].url, '/api/player/action');
+  assert.equal(JSON.parse(tg.calls[2].body).request_id, 'same-request');
+  assert.equal(JSON.parse(tg.calls[2].body).amount, 10);
+  assert.equal(tg.calls[2].credentials, 'omit');
+  assert.equal(tg.calls[2].cache, 'no-store');
+
+  const vk = client('vk');
+  await vk.auth.login();
+  assert.equal(vk.bridge, 1);
+  assert.equal(vk.calls[0].url, '/api/auth/vk');
+  assert.equal(JSON.parse(vk.calls[0].body).launch_params,
+    '?vk_app_id=54935736&vk_user_id=123&vk_ts=123&sign=from-vk');
+
+  const conflict = client('telegram', {error: 'account_conflict'}, 409);
+  await assert.rejects(() => conflict.auth.login('link'), /персонажей/);
+
+  const invalid = client('anonymous');
+  await assert.rejects(() => invalid.auth.login(), /Telegram или ВКонтакте/);
+  assert.equal(invalid.calls.length, 0);
+
+  const exit = client('telegram', { token: 'server-session', account_id: 'character-one' });
+  await exit.auth.login();
+  // Logout clears in-memory bearer token even if the server reply has a body.
+  await exit.auth.logout();
+  assert.equal(exit.calls.at(-1).url, '/api/auth/logout');
+  await assert.rejects(() => exit.auth.profile(), /Необходимо войти/);
+  console.log('Frontend platform authentication tests passed.');
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

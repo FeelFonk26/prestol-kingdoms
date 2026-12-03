@@ -141,7 +141,7 @@ async def notify_vk_owner(owner_id: int, target_id: int, name: str, request_ref:
     ])
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
         await vk_call(http, "messages.send", peer_id=owner_id, random_id=random_id,
-                      message=f"🔗 Запрос на привязку\\nTelegram: {safe_name}\\n\\nРазрешай только если это твой аккаунт.",
+                      message=f"🔗 Запрос на привязку\nTelegram: {safe_name}\n\nРазрешай только если это твой аккаунт.",
                       keyboard=keyboard)
 
 

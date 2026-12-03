@@ -1,4 +1,4 @@
-"""Exercise real HTTP login/link/profile flows with signed test launch data."""
+"""Real HTTP tests: Mini Apps only authenticate existing chat-registered players."""
 import os
 os.environ.setdefault("BOT_TOKEN", "test-token")
 import base64
@@ -11,11 +11,17 @@ from urllib.parse import urlencode
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 from core.database import Base
 from database.models import user, base, army, market, battle, group, platform_identity
 from services import auth_api
+from services.chat_onboarding import (
+    create_from_chat, issue_link_from_chat, stage_link_from_chat,
+    confirm_staged_link_from_chat, entry_state,
+)
+from services.platform_accounts import AccountConflict
 
 
 def telegram_launch(uid):
@@ -70,107 +76,124 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
             headers={"Authorization": "Bearer " + token})
         return response.status, await response.json()
 
+    async def create(self, platform, uid):
+        async with self.sessions() as db, db.begin():
+            return await create_from_chat(db, platform, uid)
+
+    async def link_chat(self, from_platform, from_id, to_platform, to_id):
+        async with self.sessions() as db, db.begin():
+            code, target = await issue_link_from_chat(db, from_platform, from_id)
+            self.assertEqual(target, to_platform)
+            await stage_link_from_chat(db, code, to_platform, to_id)
+            return await confirm_staged_link_from_chat(db, to_platform, to_id)
+
+    async def login(self, platform, uid):
+        if platform == "telegram":
+            return await self.post("/api/auth/telegram", {"initData": telegram_launch(uid)})
+        return await self.post("/api/auth/vk", {"launch_params": vk_launch(uid)})
+
+    async def test_mini_app_cannot_register_on_its_own(self):
+        for platform, uid in (("telegram", 1001), ("vk", 2001)):
+            body = ({"platform": "telegram", "initData": telegram_launch(uid)}
+                    if platform == "telegram" else
+                    {"platform": "vk", "launch_params": vk_launch(uid)})
+            status, probe = await self.post("/api/auth/status", body)
+            self.assertEqual((status, probe), (200, {"recognized": False}))
+            status, result = await self.login(platform, uid)
+            self.assertEqual(status, 409)
+            self.assertEqual(result["error"], "registration_required")
+            async with self.sessions() as db:
+                count = (await db.execute(
+                    select(func.count()).select_from(user.User)
+                )).scalar_one()
+                accounts = (await db.execute(
+                    select(func.count()).select_from(platform_identity.PlayerAccount)
+                )).scalar_one()
+                self.assertEqual((count, accounts), (0, 0))
+            await self.create(platform, uid)
+            status, probe = await self.post("/api/auth/status", body)
+            self.assertEqual((status, probe), (200, {"recognized": True}))
+            status, signed_in = await self.login(platform, uid)
+            self.assertEqual(status, 200)
+            self.assertEqual((await self.profile(signed_in["token"]))[0], 200)
+            # Clear the database for the next subtest's no-account assertion.
+            if platform == "telegram":
+                async with self.sessions() as db, db.begin():
+                    await db.delete(await db.get(platform_identity.PlatformIdentity,
+                                                ("telegram", uid)))
+                    await db.delete(await db.get(platform_identity.PlayerAccount,
+                                                signed_in["account_id"]))
+                    await db.delete(await db.get(user.User, uid))
+
     async def test_telegram_to_vk_shared_character(self):
-        signed = telegram_launch(1001)
-        status, first = await self.post("/api/auth/telegram", {"initData": signed})
+        chat = await self.create("telegram", 1001)
+        status, first = await self.login("telegram", 1001)
         self.assertEqual(status, 200)
-        # Reopening in the same signed launch must not fail the second time.
-        status, again = await self.post("/api/auth/telegram", {"initData": signed})
-        self.assertEqual(status, 200)
-        self.assertEqual(first["account_id"], again["account_id"])
-        status, code = await self.post("/api/auth/link", {}, first["token"])
-        self.assertEqual(status, 200)
-        self.assertEqual(code["target_platform"], "vk")
-        status, second = await self.post("/api/auth/vk", {
-            "launch_params": vk_launch(2001), "link_token": code["link_token"]})
+        status, again = await self.login("telegram", 1001)
+        self.assertEqual((status, again["account_id"]), (200, chat.account_id))
+        await self.link_chat("telegram", 1001, "vk", 2001)
+        status, second = await self.login("vk", 2001)
         self.assertEqual(status, 200)
         self.assertEqual(first["account_id"], second["account_id"])
-        self.assertEqual((await self.profile(first["token"])), (await self.profile(second["token"])))
-        self.assertEqual((await self.profile(first["token"]))[1]["gold"], 1000)
+        self.assertEqual((await self.profile(first["token"])),
+                         (await self.profile(second["token"])))
 
     async def test_vk_to_telegram_shared_character(self):
-        status, first = await self.post("/api/auth/vk", {"launch_params": vk_launch(2002)})
+        chat = await self.create("vk", 2002)
+        status, first = await self.login("vk", 2002)
         self.assertEqual(status, 200)
-        status, code = await self.post("/api/auth/link", {}, first["token"])
-        self.assertEqual(status, 200)
-        status, second = await self.post("/api/auth/link/telegram", {
-            "initData": telegram_launch(1002), "link_token": code["link_token"]})
+        linked = await self.link_chat("vk", 2002, "telegram", 1002)
+        self.assertEqual(linked.account_id, chat.account_id)
+        status, second = await self.login("telegram", 1002)
         self.assertEqual(status, 200)
         self.assertEqual(first["account_id"], second["account_id"])
-        self.assertEqual((await self.profile(first["token"])), (await self.profile(second["token"])))
+        self.assertEqual((await self.profile(first["token"])),
+                         (await self.profile(second["token"])))
 
-    async def test_bad_signature_and_reused_link(self):
+    async def test_invalid_signatures_and_expired_or_reused_codes(self):
         status, _ = await self.post("/api/auth/telegram", {"initData": "fake"})
         self.assertEqual(status, 401)
-        status, first = await self.post("/api/auth/vk", {"launch_params": vk_launch(2010)})
-        self.assertEqual(status, 200)
-        status, code = await self.post("/api/auth/link", {}, first["token"])
-        self.assertEqual(status, 200)
-        request = {"initData": telegram_launch(1010), "link_token": code["link_token"]}
-        status, _ = await self.post("/api/auth/link/telegram", request)
-        self.assertEqual(status, 200)
-        status, _ = await self.post("/api/auth/link/telegram", request)
-        self.assertEqual(status, 400)
+        await self.create("vk", 2010)
+        async with self.sessions() as db, db.begin():
+            code, target = await issue_link_from_chat(db, "vk", 2010)
+            self.assertEqual(target, "telegram")
+            await stage_link_from_chat(db, code, "telegram", 1010)
+            await confirm_staged_link_from_chat(db, "telegram", 1010)
+            with self.assertRaises(ValueError):
+                await stage_link_from_chat(db, code, "telegram", 1011)
+        # A session cannot be claimed using an unsigned numeric user ID.
+        status, response = await self.post("/api/auth/status", {
+            "platform": "vk", "launch_params": "vk_app_id=54935736&vk_user_id=2010"})
+        self.assertEqual(status, 401)
 
-    async def test_preexisting_characters_never_merge_without_consent(self):
-        # If both platforms registered independently, keep all progress.
-        status, telegram = await self.post("/api/auth/telegram",
-                                           {"initData": telegram_launch(3030)})
-        self.assertEqual(status, 200)
-        status, vk = await self.post("/api/auth/vk",
-                                     {"launch_params": vk_launch(4040)})
-        self.assertEqual(status, 200)
-        self.assertNotEqual(telegram["account_id"], vk["account_id"])
-        telegram_before = await self.profile(telegram["token"])
-        vk_before = await self.profile(vk["token"])
-        status, code = await self.post("/api/auth/link", {}, telegram["token"])
-        self.assertEqual(status, 200)
+    async def test_two_independent_heroes_never_merge(self):
+        left = await self.create("telegram", 3030)
+        right = await self.create("vk", 4040)
+        async with self.sessions() as db, db.begin():
+            code, target = await issue_link_from_chat(db, "telegram", 3030)
+            self.assertEqual(target, "vk")
+            with self.assertRaises(AccountConflict):
+                await stage_link_from_chat(db, code, "vk", 4040)
+            self.assertEqual((await entry_state(db, "vk", 4040)).account_id,
+                             right.account_id)
+            self.assertEqual((await entry_state(db, "telegram", 3030)).account_id,
+                             left.account_id)
+
+    async def test_signed_mini_app_token_cannot_bypass_chat_linking(self):
+        await self.create("vk", 2002)
+        async with self.sessions() as db, db.begin():
+            code, _ = await issue_link_from_chat(db, "vk", 2002)
         status, result = await self.post("/api/auth/vk", {
-            "launch_params": vk_launch(4040), "link_token": code["link_token"]})
+            "launch_params": vk_launch(2002), "link_token": code})
         self.assertEqual(status, 409)
-        self.assertEqual(result["error"], "account_conflict")
-        self.assertEqual(await self.profile(telegram["token"]), telegram_before)
-        self.assertEqual(await self.profile(vk["token"]), vk_before)
-
-        # The reverse linking direction must also fail safely.
-        status, reverse = await self.post("/api/auth/link", {}, vk["token"])
-        self.assertEqual(status, 200)
-        status, result = await self.post("/api/auth/link/telegram", {
-            "initData": telegram_launch(3030), "link_token": reverse["link_token"]})
-        self.assertEqual(status, 409)
-        self.assertEqual(result["error"], "account_conflict")
-        self.assertEqual(await self.profile(telegram["token"]), telegram_before)
-        self.assertEqual(await self.profile(vk["token"]), vk_before)
-
-    async def test_signed_status_does_not_create_new_characters(self):
-        for platform, signed_body, login_endpoint, login_body in (
-            ("telegram", {"platform":"telegram", "initData":telegram_launch(9090)},
-             "/api/auth/telegram", {"initData":telegram_launch(9090)}),
-            ("vk", {"platform":"vk", "launch_params":vk_launch(8080)},
-             "/api/auth/vk", {"launch_params":vk_launch(8080)}),
-        ):
-            with self.subTest(platform=platform):
-                status, result = await self.post("/api/auth/status", signed_body)
-                self.assertEqual(status, 200)
-                self.assertEqual(result, {"recognized": False})
-                # Probing alone cannot populate account mappings or characters.
-                async with self.sessions() as db:
-                    count = await db.execute(__import__("sqlalchemy").select(
-                        __import__("sqlalchemy").func.count()).select_from(
-                        platform_identity.PlatformIdentity))
-                    self.assertEqual(count.scalar_one(), 0 if platform == "telegram" else 1)
-                status, account = await self.post(login_endpoint, login_body)
-                self.assertEqual(status, 200)
-                status, result = await self.post("/api/auth/status", signed_body)
-                self.assertEqual(status, 200)
-                self.assertEqual(result, {"recognized": True})
-                self.assertEqual((await self.profile(account["token"]))[0], 200)
+        self.assertEqual(result["error"], "chat_link_required")
 
     async def test_unsigned_status_cannot_enumerate_identity(self):
-        status, response = await self.post("/api/auth/status", {
-            "platform":"telegram", "initData":"unverified"})
-        self.assertEqual(status, 401)
-        self.assertEqual(response["error"], "authentication_failed")
-        status, response = await self.post("/api/auth/status", {
-            "platform":"vk", "launch_params": "vk_app_id=54935736&vk_user_id=123"})
-        self.assertEqual(status, 401)
+        for platform, body in (
+            ("telegram", {"platform": "telegram", "initData": "unverified"}),
+            ("vk", {"platform": "vk", "launch_params": "vk_app_id=54935736&vk_user_id=123"}),
+        ):
+            with self.subTest(platform=platform):
+                status, result = await self.post("/api/auth/status", body)
+                self.assertEqual(status, 401)
+                self.assertEqual(result["error"], "authentication_failed")

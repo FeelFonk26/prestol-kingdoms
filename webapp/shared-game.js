@@ -1,0 +1,299 @@
+// Server-authoritative integration client. No legacy database connector.
+let state;
+let busy = false;
+let pending = null;
+const el = id => document.getElementById(id);
+function notice(message) { el('status').textContent = message; }
+function renderUserProfile() {
+  const nameEl = document.getElementById('user-name');
+  if (nameEl) nameEl.innerText = state.user.name || 'Lord Commander';
+
+  const avatarInitial = document.getElementById('user-avatar');
+  const avatarImg = document.getElementById('user-avatar-img');
+
+  if (state.user.photo_url && avatarImg) {
+    avatarImg.src = state.user.photo_url;
+    avatarImg.style.display = 'block';
+    if (avatarInitial) avatarInitial.style.display = 'none';
+  } else if (avatarInitial) {
+    avatarInitial.innerText = state.user.name ? state.user.name.charAt(0).toUpperCase() : '👑';
+    avatarInitial.style.display = 'flex';
+    if (avatarImg) avatarImg.style.display = 'none';
+  }
+
+  // VIP Badge vs FREE Badge
+  const vipBadge = document.getElementById('vip-badge');
+  const freeBadge = document.getElementById('free-badge');
+  if (state.user.is_vip) {
+    if (vipBadge) vipBadge.style.display = 'inline-flex';
+    if (freeBadge) freeBadge.style.display = 'none';
+  } else {
+    if (vipBadge) vipBadge.style.display = 'none';
+    if (freeBadge) freeBadge.style.display = 'inline-flex';
+  }
+
+  const rankEl = document.getElementById('empire-rank');
+  if (rankEl) {
+    rankEl.innerText = `Citadel Lv.${state.base.hq_level} • Fortress`;
+  }
+
+  // Live Currency Chips
+  const goldVal = document.getElementById('gold-val');
+  if (goldVal) goldVal.innerText = (state.user.gold || 0).toLocaleString();
+
+  const diamondVal = document.getElementById('diamond-val');
+  if (diamondVal) diamondVal.innerText = (state.user.diamonds || 0).toLocaleString();
+}
+
+// 9. RENDER CITADEL & FORTRESS (EXACT ELEMENT IDS)
+function renderCitadel() {
+  const hqPill = document.getElementById('hq-level-pill');
+  if (hqPill) {
+    hqPill.innerHTML = `<img src="assets/hq_palace.png" class="clay-badge-mini" alt="HQ" /> HQ LEVEL ${state.base.hq_level}`;
+  }
+
+  if (state.base.shield_until) {
+    const isStillActive = state.base.shield_until > Date.now();
+    state.base.shield_active = isStillActive;
+    if (!isStillActive) {
+      state.base.shield_until = null;
+    }
+  }
+
+  let shieldRemStr = '';
+  if (state.base.shield_active && state.base.shield_until) {
+    const diffMs = state.base.shield_until - Date.now();
+    const hrs = Math.floor(diffMs / 3600000);
+    const mins = Math.floor((diffMs % 3600000) / 60000);
+    shieldRemStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+  }
+
+  const shieldPill = document.getElementById('shield-status-pill');
+  if (shieldPill) {
+    if (state.base.shield_active) {
+      shieldPill.innerHTML = `<img src="assets/shield.png" class="clay-badge-mini" alt="Shield" /> SHIELDED (${shieldRemStr || 'Active'})`;
+      shieldPill.className = 'shield-status-pill shielded';
+    } else {
+      shieldPill.innerHTML = `<span class="exposed-beacon"></span> EXPOSED`;
+      shieldPill.className = 'shield-status-pill exposed';
+    }
+  }
+
+  // Wall Integrity
+  const wallHpStats = document.getElementById('wall-hp-stats');
+  const wallPct = Math.min(100, Math.max(0, Math.round(((state.base.wall_hp || 0) / (state.base.max_wall_hp || 500)) * 100)));
+  if (wallHpStats) {
+    wallHpStats.innerText = `${(state.base.wall_hp || 0).toLocaleString()} / ${(state.base.max_wall_hp || 500).toLocaleString()} HP (${wallPct}%)`;
+  }
+
+  const wallThumb = document.getElementById('wall-hp-thumb');
+  if (wallThumb) {
+    wallThumb.style.width = `${wallPct}%`;
+    if (wallPct < 30) wallThumb.style.background = '#ef4444';
+    else if (wallPct < 70) wallThumb.style.background = '#f59e0b';
+    else wallThumb.style.background = 'linear-gradient(90deg, #10b981, #34d399)';
+  }
+
+  // Gold Mine
+  const mineLvl = document.getElementById('mine-level-num');
+  if (mineLvl) mineLvl.innerText = state.base.collector_level;
+
+  const mineSpeed = document.getElementById('mine-speed-num');
+  if (mineSpeed) {
+    let rate = state.base.collector_level * 5;
+    if (state.user.is_vip) rate = Math.floor(rate * 1.5);
+    mineSpeed.innerText = rate;
+  }
+
+  // Mine Upgrade Cost
+  const costMineUp = document.getElementById('cost-mine-up');
+  if (costMineUp) costMineUp.innerText = (state.base.collector_level * 1000).toLocaleString();
+
+  // Headquarters (HQ) Card
+  const cardHqLvl = document.getElementById('card-hq-lvl');
+  if (cardHqLvl) cardHqLvl.innerText = state.base.hq_level;
+
+  const costHqUp = document.getElementById('cost-hq-up');
+  if (costHqUp) costHqUp.innerText = (state.base.hq_level * 1500).toLocaleString();
+
+  // Wall Card
+  const cardWallLvl = document.getElementById('card-wall-lvl');
+  if (cardWallLvl) cardWallLvl.innerText = state.base.wall_level;
+
+  const costWallUp = document.getElementById('cost-wall-up');
+  if (costWallUp) costWallUp.innerText = (state.base.wall_level * 1000).toLocaleString();
+
+  // Wall Repair Status
+  const repairLabel = document.getElementById('repair-btn-label');
+  const repairTag = document.getElementById('repair-cost-tag');
+  const costRepair = document.getElementById('cost-wall-repair');
+  const btnRepair = document.getElementById('btn-repair-wall');
+  const missingHp = Math.max(0, state.base.max_wall_hp - state.base.wall_hp);
+
+  if (missingHp === 0) {
+    if (repairLabel) repairLabel.innerText = 'Wall Perfect 100% ✓';
+    if (repairTag) repairTag.style.display = 'none';
+    if (btnRepair) {
+      btnRepair.style.borderColor = 'rgba(16, 185, 129, 0.4)';
+      btnRepair.style.color = '#34d399';
+    }
+  } else {
+    const repairCost = Math.floor(missingHp * 0.5);
+    if (repairLabel) repairLabel.innerText = 'Repair';
+    if (repairTag) repairTag.style.display = 'inline-flex';
+    if (costRepair) costRepair.innerText = repairCost.toLocaleString();
+    if (btnRepair) {
+      btnRepair.style.borderColor = 'rgba(251, 191, 36, 0.3)';
+      btnRepair.style.color = '#fbbf24';
+    }
+  }
+
+  // Turret Card
+  const cardTurretLvl = document.getElementById('card-turret-lvl');
+  if (cardTurretLvl) cardTurretLvl.innerText = state.base.turret_level;
+
+  const statTurretPwr = document.getElementById('stat-turret-pwr');
+  if (statTurretPwr) statTurretPwr.innerText = state.base.defense_power;
+
+  const costTurretUp = document.getElementById('cost-turret-up');
+  if (costTurretUp) costTurretUp.innerText = (state.base.turret_level * 1200).toLocaleString();
+
+  // Divine Shield Button
+  const btnShield = document.getElementById('btn-activate-shield');
+  if (btnShield) {
+    if (state.base.shield_active) {
+      btnShield.innerHTML = `<img src="assets/shield.png" class="clay-diamond-micro" alt="Shield" /> Active Peace Treaty (${shieldRemStr || 'Active'})`;
+      btnShield.disabled = true;
+    } else {
+      btnShield.innerHTML = '10 <img src="assets/diamond.png" class="clay-diamond-micro" alt="Diamond" /> Activate Peace Shield';
+      btnShield.disabled = false;
+    }
+  }
+
+  // Citadel Vulnerability & Threat Radar Alert
+  const threatBox = document.getElementById('citadel-threat-box');
+  const threatIcon = document.getElementById('threat-icon');
+  const threatLabel = document.getElementById('threat-label');
+  const threatDesc = document.getElementById('threat-desc');
+  const threatAtRisk = document.getElementById('threat-at-risk');
+
+  if (threatBox) {
+    if (state.base.shield_active) {
+      threatBox.className = 'citadel-threat-alert shielded-safe';
+      if (threatIcon) threatIcon.innerText = '🛡️';
+      if (threatLabel) threatLabel.innerText = `THREAT STATUS: SHIELDED (${shieldRemStr || 'SAFE'})`;
+      if (threatDesc) {
+        threatDesc.innerHTML = `Divine Peace Treaty is active (${shieldRemStr} left). <strong>0 🪙 Gold at risk</strong>. Rivals cannot attack your citadel!`;
+      }
+    } else {
+      const atRisk = Math.floor((state.user.gold || 0) * 0.70);
+      threatBox.className = 'citadel-threat-alert';
+      if (threatIcon) threatIcon.innerText = '⚠️';
+      if (threatLabel) threatLabel.innerText = 'THREAT STATUS: EXPOSED (HIGH RISK)';
+      if (threatDesc) {
+        threatDesc.innerHTML = `Rivals can plunder up to <strong id="threat-at-risk">${atRisk.toLocaleString()} 🪙</strong> right now! 30% vault is permanently protected, but activate Divine Shield (10 💎) or upgrade wall to safeguard all!`;
+      }
+      if (threatAtRisk) {
+        threatAtRisk.innerText = `${atRisk.toLocaleString()} 🪙`;
+      }
+    }
+  }
+}
+
+// 10. RENDER ARMY & BARRACKS (EXACT ELEMENT IDS)
+function renderArmy() {
+  const totalTroops = (state.army.infantry || 0) + (state.army.archers || 0) + (state.army.siege || 0);
+  const totalPower = ((state.army.infantry || 0) * 5) + ((state.army.archers || 0) * 12) + ((state.army.siege || 0) * 50);
+
+  const totalTroopsEl = document.getElementById('total-troops-num');
+  if (totalTroopsEl) totalTroopsEl.innerText = totalTroops.toLocaleString();
+
+  const totalPowerEl = document.getElementById('total-power-num');
+  if (totalPowerEl) totalPowerEl.innerText = totalPower.toLocaleString();
+
+  const barracksLvlEl = document.getElementById('barracks-lvl-num');
+  if (barracksLvlEl) barracksLvlEl.innerText = `Lv.${state.army.barracks_level}`;
+
+  const maxCap = state.army.barracks_level * 150;
+  const capPct = Math.min(100, Math.max(0, Math.round((totalTroops / maxCap) * 100)));
+  const capacityMeter = document.getElementById('capacity-meter');
+  if (capacityMeter) capacityMeter.innerText = `${totalTroops.toLocaleString()} / ${maxCap.toLocaleString()} (${capPct}%)`;
+
+  const capThumb = document.getElementById('capacity-bar-thumb');
+  if (capThumb) {
+    capThumb.style.width = `${capPct}%`;
+    if (capPct >= 95) capThumb.style.background = '#ef4444';
+    else if (capPct >= 75) capThumb.style.background = '#f59e0b';
+    else capThumb.style.background = 'linear-gradient(90deg, #6366f1, #8b5cf6)';
+  }
+
+  const ownedInf = document.getElementById('owned-infantry');
+  if (ownedInf) ownedInf.innerText = (state.army.infantry || 0).toLocaleString();
+
+  const ownedArch = document.getElementById('owned-archers');
+  if (ownedArch) ownedArch.innerText = (state.army.archers || 0).toLocaleString();
+
+  const ownedSiege = document.getElementById('owned-siege');
+  if (ownedSiege) ownedSiege.innerText = (state.army.siege || 0).toLocaleString();
+
+  const nextCap = document.getElementById('next-barracks-limit');
+  if (nextCap) nextCap.innerText = ((state.army.barracks_level + 1) * 150).toLocaleString();
+
+  const costBarracks = document.getElementById('cost-barracks-up');
+  if (costBarracks) costBarracks.innerText = (state.army.barracks_level * 2000).toLocaleString();
+}
+
+
+async function refresh() {
+  const p = await PrestolAuth.profile();
+  state = {user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip},
+    base:{...p.base,turret_level:p.base.defense_turret_level,shield_until:Date.parse(p.shield_until)||null},
+    army:{...p.army,infantry:p.army.infantry_count,archers:p.army.archer_count,siege:p.army.siege_count}};
+  renderUserProfile(); renderCitadel(); renderArmy();
+}
+async function act(action,args={}) {
+  if(busy || !state) return;
+  if(pending && JSON.stringify([action,args]) !== pending.key) {
+    notice('Сначала повторите предыдущую операцию.'); return;
+  }
+  busy=true;
+  pending ||= {key:JSON.stringify([action,args]),id:crypto.randomUUID()};
+  try {
+    const result=await PrestolAuth.action(action,args,pending.id);
+    pending=null;
+    notice(result.message);
+    await refresh();
+  } catch(e) {notice('Не удалось завершить запрос: '+e.message);}
+  finally {busy=false;}
+}
+window.recruitTroops=(troop_type,amount)=>act('train_troops',{troop_type,amount});
+document.addEventListener('DOMContentLoaded',()=>{
+  el('login').onclick=async()=>{
+    if(busy)return;
+    busy=true;
+    try {
+      await PrestolAuth.login(el('link').value.trim()||undefined);
+      el('link').value='';
+      const parts=await Promise.all(['citadel','barracks'].map(async name=>{
+        const r=await fetch('components/'+name+'.html');
+        if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
+        return r.text();
+      }));
+      el('main-content').innerHTML=parts.join('');
+      for(const [id,action] of Object.entries({'collect-mine':'collect_mine','upgrade-mine':'upgrade_mine','upgrade-hq':'upgrade_hq','repair-wall':'repair_wall','upgrade-wall':'upgrade_wall','upgrade-turret':'upgrade_turret','activate-shield':'activate_shield','upgrade-barracks':'upgrade_barracks'})){
+        const button=el('btn-'+id);if(button)button.onclick=()=>act(action);
+      }
+      await refresh();
+      el('login').disabled=true;
+      el('create').disabled=false;
+      el('main-content').hidden=false;
+      notice('Вход выполнен');
+    }catch(e){notice(e.message);}
+    finally{busy=false;}
+  };
+  el('create').onclick=async()=>{try{const r=await PrestolAuth.createLink();notice('Код для '+r.target_platform+': '+r.link_token);}catch(e){notice(e.message);}};
+  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab));
+    document.querySelectorAll('[data-tab]').forEach(p=>p.classList.toggle('active',p===b));
+  });
+});

@@ -128,8 +128,10 @@ async def stage_link_from_chat(
     """
     preview = await preview_link_from_chat(db, token, target_platform, target_id)
     challenge = await db.get(LinkChallenge, digest(token))
-    pending = await db.get(ChatLinkPending, (target_platform, target_id))
-    marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
+    pending = (await db.execute(select(ChatLinkPending).where(
+        ChatLinkPending.platform == target_platform,
+        ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
+    marker = await db.get(ChatLinkPending, ("ok_" + target_platform, target_id))
     if marker:
         await db.delete(marker)
     if pending:
@@ -152,19 +154,21 @@ async def confirm_staged_link_from_chat(
     A caller must derive platform/ID from the authenticated VK/TG bot update,
     and commit this function and the pending deletion as one transaction.
     """
-    pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    pending = (await db.execute(select(ChatLinkPending).where(
+        ChatLinkPending.platform == target_platform,
+        ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
     if not pending or pending.expires_at <= now_utc() or pending.token_hash[:24] != request_ref:
         raise ValueError("No active request")
     challenge = await db.get(LinkChallenge, pending.token_hash)
     if not challenge or challenge.consumed_at or challenge.expires_at <= now_utc() or challenge.target_platform != target_platform:
         raise ValueError("Invalid request")
     # Persist approval using a separate row keyed by the verified target.
-    marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
+    marker = await db.get(ChatLinkPending, ("ok_" + target_platform, target_id))
     if marker:
         marker.token_hash = pending.token_hash
         marker.expires_at = pending.expires_at
     else:
-        db.add(ChatLinkPending(platform="approved_" + target_platform, external_id=target_id,
+        db.add(ChatLinkPending(platform="ok_" + target_platform, external_id=target_id,
                                token_hash=pending.token_hash, expires_at=pending.expires_at))
     await db.flush()
     return EntryState("awaiting_owner")
@@ -180,7 +184,7 @@ async def approve_link_from_source(db: AsyncSession, source_platform: str, sourc
     pending = (await db.execute(select(ChatLinkPending).where(
         ChatLinkPending.platform == target_platform,
         ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
-    marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
+    marker = await db.get(ChatLinkPending, ("ok_" + target_platform, target_id))
     if marker is None or pending is None or marker.token_hash != pending.token_hash or marker.expires_at <= now_utc() or pending.token_hash[:24] != request_ref:
         raise ValueError("Target approval required")
     if source is None or pending is None:
@@ -189,7 +193,9 @@ async def approve_link_from_source(db: AsyncSession, source_platform: str, sourc
     if challenge is None or challenge.account_id != source.account_id:
         raise ValueError("Request belongs to another owner")
     validate_identity(target_platform, target_id)
-    pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    pending = (await db.execute(select(ChatLinkPending).where(
+        ChatLinkPending.platform == target_platform,
+        ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
     if not pending or pending.expires_at <= now_utc():
         raise ValueError("No active confirmation; request a new link")
     # Re-check everything at confirm time. A user may have created a second
@@ -228,10 +234,12 @@ async def cancel_staged_link_from_chat(
 ) -> None:
     """Cancel only the exact pending confirmation."""
     validate_identity(target_platform, target_id)
-    pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    pending = (await db.execute(select(ChatLinkPending).where(
+        ChatLinkPending.platform == target_platform,
+        ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
     if pending is None or pending.token_hash[:24] != request_ref:
         raise ValueError("Request changed")
-    marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
+    marker = await db.get(ChatLinkPending, ("ok_" + target_platform, target_id))
     if marker:
         await db.delete(marker)
     if pending:
@@ -247,7 +255,7 @@ async def owner_requests(db: AsyncSession, platform: str, sender_id: int):
     target = "vk" if platform == "telegram" else "telegram"
     rows = (await db.execute(select(ChatLinkPending).join(LinkChallenge,
         ChatLinkPending.token_hash == LinkChallenge.token_hash).where(
-        ChatLinkPending.platform == "approved_" + target,
+        ChatLinkPending.platform == "ok_" + target,
         ChatLinkPending.expires_at > now_utc(),
         LinkChallenge.account_id == source.account_id,
         LinkChallenge.consumed_at.is_(None)))).scalars().all()

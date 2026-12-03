@@ -13,6 +13,7 @@ from database.models.user import User
 from sqlalchemy import select
 from database.crud.user_crud import get_user
 from services.game_sessions import issue_session, authenticate_session, revoke_session
+from services.chat_onboarding import propose_registration, confirm_registration
 
 
 def bearer(request):
@@ -78,6 +79,66 @@ async def account_status(request):
         return web.json_response({"error": "authentication_failed"}, status=401,
                                  headers={"Cache-Control": "no-store"})
 
+
+
+def signed_registration_identity(body):
+    """Verify origin cryptographically for BOTH draft and final approval."""
+    if not isinstance(body, dict):
+        raise ValueError("Invalid request")
+    platform = body.get("platform")
+    if platform == "telegram":
+        if not isinstance(body.get("initData"), str):
+            raise ValueError("Invalid Telegram launch")
+        uid, signature, expiry = verify_telegram_launch(body["initData"], settings.BOT_TOKEN)
+    elif platform == "vk":
+        if not settings.VK_APP_SECRET or not isinstance(body.get("launch_params"), str):
+            raise ValueError("Invalid VK launch")
+        uid, signature, expiry = verify_vk_session(
+            body["launch_params"], settings.VK_APP_SECRET, settings.VK_APP_ID
+        )
+    else:
+        raise ValueError("Invalid platform")
+    return platform, uid, signature, expiry
+
+
+async def registration_preview(request):
+    """Verified Mini App explicitly enters a name; no user/account is created."""
+    try:
+        body = await request.json()
+        platform, uid, _, _ = signed_registration_identity(body)
+        async with AsyncSessionLocal() as db, db.begin():
+            draft = await propose_registration(db, platform, uid, body.get("name"))
+        return web.json_response({"name": draft.name, "reference": draft.request_ref,
+            "expires_in_seconds": 600}, headers={"Cache-Control": "no-store"})
+    except VKAuthError:
+        return web.json_response({"error": "authentication_failed"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+    except (ValueError, KeyError, IntegrityError):
+        return web.json_response({"error": "registration_rejected"}, status=409,
+                                 headers={"Cache-Control": "no-store"})
+
+
+async def registration_confirm(request):
+    """Second explicit signed action creates exactly one canonical character."""
+    try:
+        body = await request.json()
+        platform, uid, signature, expiry = signed_registration_identity(body)
+        reference = body.get("reference") if isinstance(body, dict) else None
+        if not isinstance(reference, str) or len(reference) != 24:
+            raise ValueError("Invalid confirmation")
+        async with AsyncSessionLocal() as db, db.begin():
+            created = await confirm_registration(db, platform, uid, reference)
+            await claim_verified_auth(db, platform, signature,
+                datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
+            token = await issue_session(db, platform, uid)
+        return web.json_response({"token": token, "account_id": created.account_id,
+                                  "name": created.name}, headers={"Cache-Control": "no-store"})
+    except VKAuthError:
+        return web.json_response({"error": "authentication_failed"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+    except (ValueError, KeyError, IntegrityError):
+        return web.json_response({"error": "registration_rejected"}, status=409,
+                                 headers={"Cache-Control": "no-store"})
 
 
 async def telegram_login(request):
@@ -265,6 +326,8 @@ def register_auth_routes(app):
     app.router.add_post("/api/player/action", gameplay_action)
     app.router.add_get("/api/player/profile", player_profile)
     app.router.add_post("/api/auth/status", account_status)
+    app.router.add_post("/api/auth/register/preview", registration_preview)
+    app.router.add_post("/api/auth/register/confirm", registration_confirm)
     app.router.add_post("/api/auth/vk", vk_login)
     app.router.add_post("/api/auth/link", create_link)
     app.router.add_post("/api/auth/link/telegram", link_telegram)

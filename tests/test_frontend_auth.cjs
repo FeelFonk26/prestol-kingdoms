@@ -42,11 +42,11 @@ async function run() {
   assert.equal(JSON.parse(returningVK.calls[0].body).platform, 'vk');
 
   const tg = client('telegram');
-  assert.equal(await tg.auth.login('my-link-code'), 'character-one');
+  assert.equal(await tg.auth.login(), 'character-one');
   assert.equal(tg.ready, 1);
-  assert.equal(tg.calls[0].url, '/api/auth/link/telegram');
+  assert.equal(tg.calls[0].url, '/api/auth/telegram');
   assert.deepEqual(JSON.parse(tg.calls[0].body),
-    {initData: 'verified-by-server', link_token: 'my-link-code'});
+    {initData: 'verified-by-server'});
   assert.equal(await tg.auth.me().then(x => x.account_id), 'character-one');
   assert.equal(tg.calls[1].headers.Authorization, 'Bearer server-session');
   await tg.auth.action('train_troops', {troop_type: 'infantry', amount: 10}, 'same-request');
@@ -78,6 +78,11 @@ async function run() {
     error: 'authentication_failed', reason: 'vk_timestamp_missing'
   }, 401);
   await assert.rejects(() => noTs.auth.login(), /метку времени/);
+
+  const unregistered = client('vk', {error: 'registration_required'}, 409);
+  await assert.rejects(() => unregistered.auth.login(), /Сначала создай/);
+  const requiringChat = client('telegram', {error: 'chat_link_required'}, 409);
+  await assert.rejects(() => requiringChat.auth.login(), /личных сообщениях/);
 
   const invalid = client('anonymous');
   await assert.rejects(() => invalid.auth.login(), /Telegram или ВКонтакте/);

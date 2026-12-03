@@ -30,7 +30,8 @@ async def start_render_health_server() -> web.AppRunner | None:
         async def legacy_api_health(request):
             # Keep the existing /api/health contract when the old API is retired.
             return web.json_response({"status": "ok", "service": "prestol-api"},
-                                     headers={"Cache-Control": "no-store"})
+                                     headers={"Cache-Control": "no-store",
+                                              "X-Prestol-Platform": "shared"})
 
         app = web.Application(client_max_size=32768)
         if settings.ENABLE_PLATFORM_AUTH:
@@ -63,6 +64,10 @@ async def set_default_commands(bot: Bot) -> None:
             BotCommand(command="profile", description="👤 Мой персонаж"),
             BotCommand(command="base", description="🏰 Крепость"),
             BotCommand(command="army", description="⚔️ Армия"),
+            BotCommand(command="market", description="🏪 Рынок игроков"),
+            BotCommand(command="daily", description="🎁 Ежедневная награда"),
+            BotCommand(command="top", description="🏆 Рейтинг королевств"),
+            BotCommand(command="vip", description="👑 Привилегии VIP"),
         ])
         return
     commands = [

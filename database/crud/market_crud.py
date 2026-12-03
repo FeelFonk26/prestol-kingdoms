@@ -77,7 +77,7 @@ async def buy_market_item(session: AsyncSession, buyer: User,
     try:
         listing = (await session.execute(
             select(MarketItem).where(MarketItem.id == listing_id)
-            .with_for_update()
+            .execution_options(populate_existing=True).with_for_update()
         )).scalar_one_or_none()
         if listing is None or not listing.is_active:
             return False, "Объявление недоступно."

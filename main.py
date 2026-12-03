@@ -80,6 +80,12 @@ async def main() -> None:
 
     # 1. Initialize Database Schema
     await init_db()
+    if settings.ENABLE_PLATFORM_AUTH and settings.ENVIRONMENT.lower() == "production":
+        # Do not open a port, start polling, or even expose Mini App before
+        # checking the cutover-stamped identity on the ACTUAL connected database.
+        from core.database import AsyncSessionLocal
+        from services.deployment_checks import validate_world_connection
+        await validate_world_connection(AsyncSessionLocal, settings.EXPECTED_WORLD_ID)
 
     # Bind API routes before exposing a Mini App button in Telegram.
     # A missing port or static file must never leave the bot pointing at a dead UI.

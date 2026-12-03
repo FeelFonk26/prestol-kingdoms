@@ -18,7 +18,7 @@ from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     EntryState, entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
-    approve_link_from_source, owner_requests,
+    approve_link_from_source, owner_requests, reject_owner_request,
 )
 from services.platform_accounts import AccountConflict
 
@@ -178,9 +178,14 @@ async def onboarding_callback(call: CallbackQuery):
         elif action == "requests":
             async with AsyncSessionLocal() as db:
                 requests = await owner_requests(db, "telegram", uid)
-            buttons = [[InlineKeyboardButton(text=f"Разрешить VK {target}", callback_data=f"onb:allow:{target}:{ref}")] for target, ref in requests[:10]]
+            buttons = [[InlineKeyboardButton(text=f"Разрешить VK {target}", callback_data=f"onb:allow:{target}:{ref}"), InlineKeyboardButton(text="Отклонить", callback_data=f"onb:deny:{target}:{ref}")] for target, ref in requests[:10]]
             buttons.append([InlineKeyboardButton(text="Назад", callback_data="onb:menu")])
             await _reply(call, "Запросы привязки" if requests else "Нет активных запросов.", InlineKeyboardMarkup(inline_keyboard=buttons))
+        elif action.startswith("deny:"):
+            _, target, ref = action.split(":")
+            async with AsyncSessionLocal() as db, db.begin():
+                await reject_owner_request(db, "telegram", uid, int(target), ref)
+            await _reply(call, "Привязка отклонена.", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="В меню", callback_data="onb:menu")]]))
         elif action.startswith("allow:"):
             _, target, ref = action.split(":")
             async with AsyncSessionLocal() as db, db.begin():

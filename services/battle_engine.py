@@ -5,6 +5,16 @@ from database.models import User, BattleLog
 from core.config import settings
 from database.crud.army_crud import lock_players, lock_army_player
 
+def player_report_name(player: User) -> str:
+    """Only Telegram identities get a Telegram deep link; VK keys are negative."""
+    plain = " ".join((player.full_name or "Воин").split())[:100]
+    for char in "*_[]()`":
+        plain = plain.replace(char, "")
+    if player.telegram_id > 0:
+        return f"[{plain}](tg://user?id={player.telegram_id})"
+    return plain
+
+
 class BattleResult:
     def __init__(
         self,
@@ -142,8 +152,8 @@ async def execute_attack(
 
         report = (
             f"⚔️ **VICTORY REPORT: RAID SUCCESSFUL!** 💥\n\n"
-            f"🏴‍☠️ **Attacker:** [{attacker.full_name}](tg://user?id={attacker.telegram_id})\n"
-            f"🏰 **Defender:** [{defender.full_name}](tg://user?id={defender.telegram_id})\n\n"
+            f"🏴‍☠️ **Attacker:** {player_report_name(attacker)}\n"
+            f"🏰 **Defender:** {player_report_name(defender)}\n\n"
             f"📊 **Combat Stats:**\n"
             f"• Attack Force: `{attacker_roll:,}` 🔥\n"
             f"• Defense Force: `{defender_roll:,}` 🛡️\n\n"
@@ -196,8 +206,8 @@ async def execute_attack(
         report = (
             f"🛡️ **BATTLE REPORT: ATTACK REPELLED!** ❌\n\n"
             f"🏰 **Defender's fortress stood resolute!**\n\n"
-            f"🏴‍☠️ **Attacker:** [{attacker.full_name}](tg://user?id={attacker.telegram_id})\n"
-            f"🏰 **Defender:** [{defender.full_name}](tg://user?id={defender.telegram_id})\n\n"
+            f"🏴‍☠️ **Attacker:** {player_report_name(attacker)}\n"
+            f"🏰 **Defender:** {player_report_name(defender)}\n\n"
             f"📊 **Combat Stats:**\n"
             f"• Attack Force: `{attacker_roll:,}` 🔥\n"
             f"• Defense Force: `{defender_roll:,}` 🛡️\n\n"

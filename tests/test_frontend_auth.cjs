@@ -98,7 +98,7 @@ async function run() {
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
 
-\n// Chat-first Mini App parity: both platforms share the same safe onboarding UI.
+// Chat-first Mini App parity: both platforms share the same safe onboarding UI.
 const sharedHTML=fs.readFileSync(path.join(__dirname,'../webapp/shared-game.html'),'utf8');
 const sharedJS=fs.readFileSync(path.join(__dirname,'../webapp/shared-game.js'),'utf8');
 assert.match(sharedHTML,/id="retry-auth"/);

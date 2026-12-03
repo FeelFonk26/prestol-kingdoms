@@ -88,8 +88,9 @@ async def update_balance(
     await session.commit()
     return True
 
-async def claim_daily_reward(session: AsyncSession, user: User) -> tuple[bool, int, int, str]:
-    user = await lock_army_player(session, user)
+async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, int, int, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     now = datetime.utcnow()
     if user.daily_claimed_at and (now - user.daily_claimed_at) < timedelta(hours=24):
         remaining = timedelta(hours=24) - (now - user.daily_claimed_at)
@@ -104,7 +105,10 @@ async def claim_daily_reward(session: AsyncSession, user: User) -> tuple[bool, i
     user.gold_coins += gold
     user.diamonds += diamonds
     user.daily_claimed_at = now
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, gold, diamonds, "Claimed"
 
 VIP_PLANS = {
@@ -113,8 +117,9 @@ VIP_PLANS = {
     "28d": {"days": 28, "cost": 1000, "label": "28-Day Sovereign VIP Crown"}
 }
 
-async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d") -> tuple[bool, str]:
-    user = await lock_army_player(session, user)
+async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d", *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     plan_key = plan_key.lower()
     if plan_key not in VIP_PLANS:
         return False, "Invalid VIP membership plan selected!"
@@ -137,7 +142,10 @@ async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d") -> tu
         user.membership_expires_at = now + timedelta(days=days)
 
     user.membership_tier = "VIP"
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     
     remaining_days = max(1, (user.membership_expires_at - now).days)
     return True, f"👑 Congratulations! You acquired {label} (+{days} days)! Total VIP duration: {remaining_days} days."

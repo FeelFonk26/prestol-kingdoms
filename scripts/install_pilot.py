@@ -157,17 +157,28 @@ def install():
     print("Preflight passed: services active, snapshot verified, 8099 free, "
           "PostgreSQL ready, nginx site detected.")
     print("Snapshot counts: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
-    origin = run(["git", "-C", str(LIVE), "remote", "get-url", "origin"], capture=True).stdout.strip()
+    # Git refuses access to prestol-owned /opt/prestol-kingdoms as root
+    # (dubious ownership). Respect that protection; never add safe.directory.
+    from pwd import getpwuid
+    from urllib.parse import urlsplit
+    owner = getpwuid(LIVE.stat().st_uid).pw_name
+    if owner in ("root", "nobody"):
+        raise RuntimeError("Unexpected owner of live checkout; refusing")
+    origin = run(["runuser", "-u", owner, "--", "git", "-C", str(LIVE),
+                  "remote", "get-url", "origin"], capture=True).stdout.strip()
     if not origin:
         raise RuntimeError("Live repository has no origin URL")
-    # Avoid accidental disclosure of embedded HTTPS credentials in git errors.
-    from urllib.parse import urlsplit
     if origin.startswith(("http://", "https://")) and urlsplit(origin).username:
-        raise RuntimeError("Git origin embeds credentials; stage must be cloned with a safe remote")
+        raise RuntimeError("Git origin embeds credentials; staging clone refused")
+    # Clone using the *same Linux account* and Git auth as the working checkout.
+    # Root may not have its deploy key; /opt is not writable by prestol itself.
+    PILOT.mkdir(mode=0o750)
+    run(["chown", owner + ":" + owner, str(PILOT)])
     env_git = os.environ.copy()
     env_git["GIT_TERMINAL_PROMPT"] = "0"
-    run(["git", "clone", "--single-branch", "--depth", "1",
-         "--branch", "feat/platform-auth", origin, str(PILOT)], env=env_git)
+    run(["runuser", "-u", owner, "--", "git", "clone",
+         "--single-branch", "--depth", "1", "--branch", "feat/platform-auth",
+         origin, str(PILOT)], env=env_git)
     run(["python3", "-m", "venv", str(PILOT / ".venv")])
     python = str(PILOT / ".venv/bin/python")
     run([python, "-m", "pip", "install", "-r", str(PILOT / "requirements.txt")])
@@ -190,6 +201,9 @@ def install():
          "--source", str(SNAPSHOT), "--copy"], cwd=str(PILOT), env=migrate_env)
     ENV_OUT.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
     from grp import getgrnam
+    # systemd's User=prestol must be able to traverse the env directory.
+    os.chown(ENV_OUT.parent, 0, getgrnam("prestol").gr_gid)
+    ENV_OUT.parent.chmod(0o750)
     vk_app_id = auth.get("VK_APP_ID") or "54935736"
     env_text = (
         "BOT_TOKEN=" + auth["BOT_TOKEN"] + "\n"

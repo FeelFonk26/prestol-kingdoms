@@ -19,7 +19,7 @@ from database.models import user, base, army, market, battle, group, platform_id
 from services import auth_api
 from services.chat_onboarding import (
     create_from_chat, issue_link_from_chat, stage_link_from_chat,
-    confirm_staged_link_from_chat,
+    confirm_staged_link_from_chat, approve_link_from_source, entry_state,
 )
 
 
@@ -86,8 +86,11 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
             await create_from_chat(db, "telegram", self.tg_uid)
             code, target = await issue_link_from_chat(db, "telegram", self.tg_uid)
             self.assertEqual(target, "vk")
-            await stage_link_from_chat(db, code, "vk", self.vk_uid)
-            await confirm_staged_link_from_chat(db, "vk", self.vk_uid)
+            staged = await stage_link_from_chat(db, code, "vk", self.vk_uid)
+            waiting = await confirm_staged_link_from_chat(db, "vk", self.vk_uid, staged.request_ref)
+            self.assertEqual(waiting.status, "awaiting_owner")
+            self.assertEqual((await entry_state(db, "vk", self.vk_uid)).status, "new")
+            await approve_link_from_source(db, "telegram", self.tg_uid, self.vk_uid, staged.request_ref)
         status, first = await self.call("/api/auth/telegram",
                                         {"initData": tg_signed(self.tg_uid)})
         self.assertEqual(status, 200)

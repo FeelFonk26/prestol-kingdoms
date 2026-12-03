@@ -285,6 +285,21 @@ function renderRaidStatus() {
   if (charge) charge.disabled = state.user.raidHorns >= 3 || state.user.diamonds < 3 || busy;
 }
 
+async function refreshRanking(mode = 'gold') {
+  const container = el('rankings');
+  if (!container) return;
+  const result = await PrestolAuth.leaderboard(mode);
+  container.replaceChildren();
+  for (const player of result.players) {
+    const row = document.createElement('p');
+    const suffix = mode === 'gold' ? ' 🪙' : mode === 'castle' ? ' ур.' : ' ⚔️ силы';
+    row.textContent = player.rank + '. ' + player.name
+      + ' — ' + player.score.toLocaleString('ru-RU') + suffix;
+    container.append(row);
+  }
+  if (!result.players.length) container.textContent = 'Пока нет зарегистрированных королевств.';
+}
+
 async function refreshRaids(cursor = null) {
   const targets = el('raid-targets');
   const history = el('raid-history');
@@ -467,6 +482,16 @@ document.addEventListener('DOMContentLoaded',()=>{
         catch(e) { notice('Не удалось загрузить следующую страницу рейдов.'); }
         finally { moreButton.disabled = false; }
       };
+      for(const [id,mode] of [['rank-gold','gold'],['rank-army','army'],['rank-castle','castle']]){
+        const button=el(id);
+        if(button) button.onclick=async()=>{
+          if(busy)return;
+          button.disabled=true;
+          try { await refreshRanking(mode); }
+          catch(error){notice('Не удалось получить рейтинг: '+error.message);}
+          finally { button.disabled=false; }
+        };
+      }
       const reloadButton = el('btn-reload-opponents');
       if(reloadButton) reloadButton.onclick = async () => {
         reloadButton.disabled = true;
@@ -475,8 +500,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         finally { reloadButton.disabled = false; }
       };
       await refresh();
-      try { await refreshRaids(); }
-      catch(e) { notice('Королевство открыто, но список рейдов пока недоступен.'); }
+      try { await Promise.all([refreshRaids(), refreshRanking()]); }
+      catch(e) { notice('Королевство открыто, но рейтинг или рейды пока недоступны.'); }
       el('login').hidden=true;
       el('chat-entry').hidden=true;
       el('create').hidden=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);

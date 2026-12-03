@@ -6,6 +6,8 @@ from database.models import User
 from keyboards.inline import main_menu_keyboard, flood_verify_dm_keyboard
 from keyboards.reply import main_reply_keyboard
 from middlewares.rate_limit import is_user_flood_blocked, unblock_user_flood
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from core.config import settings
 
 router = Router(name="start")
 
@@ -36,6 +38,23 @@ async def cmd_start(message: Message, current_user: User):
             "To prevent Telegram API rate limits and restore your command access, please tap the button below to verify yourself:",
             reply_markup=flood_verify_dm_keyboard(),
             parse_mode="Markdown"
+        )
+        return
+
+    if is_private and settings.ENABLE_PLATFORM_AUTH:
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="👑 Открыть ПРЕСТОЛ",
+                web_app=WebAppInfo(url=settings.MINI_APP_URL),
+            )
+        ]])
+        await message.answer(
+            "👑 <b>ПРЕСТОЛ | Война королевств</b>\\n\\n"
+            "Построй крепость, собери армию и развивай своё королевство.\\n\\n"
+            "Игра доступна во ВКонтакте и Telegram. Прогресс общий после привязки аккаунтов.\\n\\n"
+            "Нажми кнопку, чтобы открыть игру:",
+            reply_markup=keyboard,
+            parse_mode="HTML",
         )
         return
 
@@ -84,6 +103,15 @@ async def cb_do_verify_flood(call: CallbackQuery):
 
 @router.message(Command("help"))
 async def cmd_help(message: Message):
+    if settings.ENABLE_PLATFORM_AUTH:
+        await message.answer(
+            "👑 <b>ПРЕСТОЛ</b>\\n\\n"
+            "Нажми «👑 Играть» в меню Telegram или отправь /start, чтобы открыть игру.\\n"
+            "В Mini App доступны крепость, казармы, шахта и защитный щит.\\n"
+            "Код привязки ВК или Telegram действует 5 минут.",
+            parse_mode="HTML",
+        )
+        return
     help_text = (
         "📜 **PikoBot Command Handbook:**\n\n"
         "🎮 **Core Commands:**\n"

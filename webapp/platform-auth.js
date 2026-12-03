@@ -128,8 +128,13 @@ window.PrestolAuth = (() => {
     profile: () => request('profile', undefined, true, 'player'),
     action: (action, args, request_id) => {
       if (!request_id) throw new Error('Необходим идентификатор операции');
-      return request('action', {...(action === 'train_troops' ? {troop_type: args?.troop_type, amount: args?.amount} : {}), action, request_id}, true, 'player');
+      // The server validates the arguments per action. Never discard the
+      // VIP plan or PvP target: otherwise the UI looks like it bought/raided
+      // but the backend rejects the incomplete payload.
+      return request('action', {...(args || {}), action, request_id}, true, 'player');
     },
+    opponents: () => request('opponents', undefined, true, 'player'),
+    battleHistory: () => request('battles', undefined, true, 'player'),
     me: () => request('me', undefined, true),
     createLink: () => request('link', {}, true),
     logout: async () => {

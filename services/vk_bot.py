@@ -116,6 +116,9 @@ async def handle_platform_message(http, message, uid, content):
     words = content.strip()
     try:
         payload = json.loads(message.get("payload") or "{}")
+        if isinstance(payload, dict) and payload.get("link_action") in ("confirm", "cancel"):
+            label = VK_CONFIRM if payload["link_action"] == "confirm" else VK_CANCEL
+            words = f"{label} {payload.get('ref')}"
         if isinstance(payload, dict) and payload.get("link_action") in ("allow", "deny"):
             verb = "Разрешить" if payload["link_action"] == "allow" else "Отклонить"
             words = f"{verb} {payload.get('target')} {payload.get('ref')}"
@@ -140,8 +143,8 @@ async def handle_platform_message(http, message, uid, content):
                 f"👑 {preview.name or 'Воин'}\n\n"
                 "Привязать этого героя из Telegram к текущему ВКонтакте?"
             )
-            keyboard = _keyboard(_text_button(f"{VK_CONFIRM} {preview.request_ref}"),
-                                 _text_button(VK_CANCEL, color="negative"))
+            keyboard = _keyboard(_text_button(VK_CONFIRM, payload={"link_action":"confirm","ref":preview.request_ref}),
+                                 _text_button(VK_CANCEL, color="negative", payload={"link_action":"cancel","ref":preview.request_ref}))
         elif normal in start:
             async with AsyncSessionLocal() as db:
                 state = await entry_state(db, "vk", uid)
@@ -211,9 +214,9 @@ async def handle_platform_message(http, message, uid, content):
                 state = await approve_link_from_source(db, "vk", uid, int(words.split()[1]), words.split()[2])
             body, keyboard = _menu(state)
             body = "✅ Аккаунты связаны!\n\n" + body
-        elif words == VK_CANCEL:
+        elif words.startswith(VK_CANCEL + " "):
             async with AsyncSessionLocal() as db, db.begin():
-                await cancel_staged_link_from_chat(db, "vk", uid)
+                await cancel_staged_link_from_chat(db, "vk", uid, words.split()[-1])
             body = "Привязка отменена. Прогресс не изменён."
             keyboard = _keyboard(_text_button(VK_MENU))
         else:

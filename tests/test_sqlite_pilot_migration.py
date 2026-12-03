@@ -1,0 +1,116 @@
+"""Migration safety: preserve known legacy data and refuse unknown schemas."""
+import os
+os.environ.setdefault("BOT_TOKEN", "test-token")
+import sqlite3
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy import create_engine, insert, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from core.database import Base
+from database.models import army, base, battle, group, market, platform_identity, user
+from scripts.sqlite_to_postgres_pilot import inspect_source, connect_readonly, copy_snapshot
+
+
+class SQLitePilotFixture(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "legacy_snapshot.db"
+        engine = create_engine("sqlite:///" + str(self.path))
+        Base.metadata.create_all(engine)
+        with engine.begin() as conn:
+            conn.execute(insert(user.User).values(telegram_id=40123, full_name="Тестовый король",
+                gold_coins=9999, diamonds=17, membership_tier="FREE"))
+            conn.execute(insert(army.UserArmy).values(user_id=40123, infantry_count=13,
+                archer_count=4, siege_count=2, barracks_level=3))
+            conn.execute(insert(base.UserBase).values(user_id=40123, hq_level=5,
+                wall_level=2, wall_hp=430, max_wall_hp=500,
+                last_collected_at=datetime(2026, 12, 3, 10, 0, 0)))
+            conn.execute(insert(market.MarketItem).values(id=12, seller_id=40123,
+                item_name="Щит", item_type="SHIELD", quantity=2, price=500))
+            conn.execute(insert(battle.BattleLog).values(id=19, attacker_id=40123,
+                defender_id=40123, winner_id=40123, summary="История боёв",
+                created_at=datetime(2026, 12, 3, 10, 0, 0)))
+            conn.execute(insert(group.GroupSettings).values(chat_id=-100500,
+                title="Тестовый союз"))
+        engine.dispose()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+
+class MigrationSafetyTests(SQLitePilotFixture):
+    def test_existing_records_and_balances_reported_without_changes(self):
+        before = self.path.read_bytes()
+        count = inspect_source(self.path)
+        self.assertEqual(count["users"], 1)
+        self.assertEqual(count["user_armies"], 1)
+        self.assertEqual(count["user_bases"], 1)
+        self.assertEqual(count["market_items"], 1)
+        self.assertEqual(count["battle_logs"], 1)
+        self.assertEqual(count["group_settings"], 1)
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_unrecognized_tables_stop_copy_before_any_writes(self):
+        with sqlite3.connect(self.path) as conn:
+            conn.execute('CREATE TABLE private_game_progress (key TEXT)')
+        with self.assertRaisesRegex(ValueError, "Unknown source tables"):
+            inspect_source(self.path)
+
+    def test_extra_columns_stop_copy_instead_of_silently_discarding(self):
+        with sqlite3.connect(self.path) as conn:
+            conn.execute('ALTER TABLE users ADD COLUMN future_xp INTEGER')
+        with self.assertRaisesRegex(ValueError, "Unknown columns"):
+            inspect_source(self.path)
+
+    def test_broken_army_reference_detected(self):
+        with sqlite3.connect(self.path) as conn:
+            conn.execute('INSERT INTO user_armies (user_id) VALUES (4321)')
+        with self.assertRaisesRegex(ValueError, "Broken foreign keys"):
+            inspect_source(self.path)
+
+
+@unittest.skipUnless(os.getenv("TEST_POSTGRES_URL"), "PostgreSQL CI service needed")
+class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase, SQLitePilotFixture):
+    async def asyncSetUp(self):
+        SQLitePilotFixture.setUp(self)
+        self.admin_url = make_url(os.environ["TEST_POSTGRES_URL"])
+        self.dbname = "prestol_copy_" + uuid4().hex[:12]
+        self.target_url = self.admin_url.set(database=self.dbname).render_as_string(hide_password=False)
+        self.admin = create_async_engine(self.admin_url, isolation_level="AUTOCOMMIT")
+        async with self.admin.connect() as conn:
+            await conn.execute(text('CREATE DATABASE "' + self.dbname + '"'))
+
+    async def asyncTearDown(self):
+        async with self.admin.connect() as conn:
+            await conn.execute(text('DROP DATABASE "' + self.dbname + '" WITH (FORCE)'))
+        await self.admin.dispose()
+        SQLitePilotFixture.tearDown(self)
+
+    async def test_real_postgres_copy_and_refuse_overwrite(self):
+        counts = inspect_source(self.path)
+        result = await copy_snapshot(self.path, self.target_url, counts)
+        self.assertEqual(result, counts)
+        engine = create_async_engine(self.target_url)
+        try:
+            async with engine.connect() as db:
+                rows = (await db.execute(select(user.User.telegram_id,
+                    user.User.full_name, user.User.gold_coins,
+                    user.User.diamonds))).all()
+                self.assertEqual(rows, [(40123, "Тестовый король", 9999, 17)])
+                a = (await db.execute(select(army.UserArmy))).scalar_one()
+                self.assertEqual((a.infantry_count, a.archer_count, a.siege_count), (13,4,2))
+                self.assertEqual((await db.execute(select(base.UserBase.hq_level))).scalar_one(), 5)
+                self.assertEqual((await db.execute(select(market.MarketItem.id))).scalar_one(), 12)
+                self.assertEqual((await db.execute(select(battle.BattleLog.id))).scalar_one(), 19)
+                self.assertEqual((await db.execute(select(group.GroupSettings.chat_id))).scalar_one(), -100500)
+                self.assertEqual((await db.execute(text("SELECT nextval(pg_get_serial_sequence('market_items', 'id'))"))).scalar_one(), 13)
+        finally:
+            await engine.dispose()
+        with self.assertRaisesRegex(ValueError, "Destination has existing rows"):
+            await copy_snapshot(self.path, self.target_url, counts)

@@ -83,6 +83,19 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
                 return send.await_args.kwargs
         return None
 
+    async def create_named(self, name="Князь Владимир", identifier=123):
+        prompt = await self.action(vk_bot.VK_CREATE, identifier=identifier)
+        self.assertIn("Как назовём", prompt["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", identifier)).status, "new")
+        preview = await self.action(name, identifier=identifier, event_id=21)
+        self.assertIn(name, preview["message"])
+        button = json.loads(preview["keyboard"])["buttons"][0][0]["action"]
+        confirmed = await self.action(button["label"], identifier=identifier, event_id=22,
+                                      payload=json.loads(button["payload"]))
+        self.assertIn("Герой создан", confirmed["message"])
+        return confirmed
+
     async def test_vk_start_has_two_choices_and_creates_nothing(self):
         response = await self.action("Начать")
         self.assertIn("ПРЕСТОЛ", response["message"])
@@ -94,7 +107,7 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.action("Как-то другое сообщение"))
 
     async def test_vk_profile_shows_linked_status_and_is_read_only(self):
-        await self.action(vk_bot.VK_CREATE)
+        await self.create_named()
         response = await self.action(vk_bot.VK_PROFILE, event_id=11)
         self.assertIn("Профиль", response["message"])
         self.assertIn("Золото", response["message"])
@@ -104,7 +117,7 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await entry_state(db, "vk", 123)).status, "ready")
 
     async def test_vk_create_then_link_to_telegram_without_second_hero(self):
-        self.assertIn("Персонаж готов", (await self.action(vk_bot.VK_CREATE))["message"])
+        await self.create_named()
         menu = await self.action("Начать", event_id=11)
         self.assertIn("С возвращением", menu["message"])
         response = await self.action(vk_bot.VK_LINK_TG, event_id=12)
@@ -127,6 +140,25 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             tg = await entry_state(db, "telegram", 234)
             self.assertEqual(vk.account_id, tg.account_id)
+
+    async def test_vk_name_cancellation_and_stale_buttons_never_create_character(self):
+        prompt = await self.action(vk_bot.VK_CREATE)
+        first = json.loads(prompt["keyboard"])["buttons"][0][0]["action"]
+        preview = await self.action("Король Иван", event_id=31)
+        confirm = json.loads(preview["keyboard"])["buttons"][0][0]["action"]
+        # Reopening name entry invalidates the previous confirmation.
+        await self.action(vk_bot.VK_CREATE, event_id=32)
+        stale = await self.action(confirm["label"], event_id=33,
+                                  payload=json.loads(confirm["payload"]))
+        self.assertIn("Действие не выполнено", stale["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
+        # The old cancel button must not cancel the new draft.
+        denied = await self.action(first["label"], event_id=34,
+                                   payload=json.loads(first["payload"]))
+        self.assertIn("Действие не выполнено", denied["message"])
+        typed = await self.action("Князь Святослав", event_id=35)
+        self.assertIn("Князь Святослав", typed["message"])
 
     async def test_telegram_hero_code_confirmed_in_vk(self):
         async with self.sessions() as db, db.begin():

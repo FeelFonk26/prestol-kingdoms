@@ -124,8 +124,15 @@ def check():
     for service in ("nginx", "prestol", "prestol-api", "postgresql"):
         if run(["systemctl", "is-active", service], capture=True).stdout.strip() != "active":
             raise RuntimeError("Live service unavailable; refusing to install: " + service)
-    if PILOT.exists() or ENV_OUT.exists() or SYSTEMD.exists() or SNIPPET.exists():
-        raise RuntimeError("Pilot paths already exist; do not overwrite an existing deployment")
+    if ENV_OUT.exists() or SYSTEMD.exists() or SNIPPET.exists():
+        raise RuntimeError("Pilot service/config already exists; do not overwrite an existing deployment")
+    # Only resume after a clone + pip stage, before any PostgreSQL creation.
+    if PILOT.exists() and (
+        PILOT.is_symlink() or not PILOT.is_dir()
+        or not (PILOT / ".git").is_dir()
+        or not (PILOT / ".venv/bin/python").is_file()
+    ):
+        raise RuntimeError("Unknown pilot directory state; refusing overwrite")
     if not SNAPSHOT.is_file():
         raise RuntimeError("Validated snapshot missing at " + str(SNAPSHOT))
     with sqlite3.connect(SNAPSHOT.as_uri() + "?mode=ro", uri=True) as db:
@@ -198,28 +205,46 @@ def install():
         raise RuntimeError("Live repository has no origin URL")
     if origin.startswith(("http://", "https://")) and urlsplit(origin).username:
         raise RuntimeError("Git origin embeds credentials; staging clone refused")
-    # Clone using the *same Linux account* and Git auth as the working checkout.
-    # Root may not have its deploy key; /opt is not writable by prestol itself.
-    PILOT.mkdir(mode=0o750)
-    run(["chown", owner + ":" + owner, str(PILOT)])
+    # Clone as the original checkout owner. A verified incomplete installation
+    # can be fast-forwarded in place; never reset or overwrite local changes.
     env_git = os.environ.copy()
     env_git["GIT_TERMINAL_PROMPT"] = "0"
-    try:
-        run(["runuser", "-u", owner, "--", "git", "clone",
-             "--single-branch", "--depth", "1", "--branch", "feat/platform-auth",
-             origin, str(PILOT)], env=env_git)
-    except subprocess.CalledProcessError:
-        # This is our newly created path, not the live checkout.
-        shutil.rmtree(PILOT)
-        raise
     expected_commit = os.environ.get("PRESTOL_PILOT_COMMIT")
-    if expected_commit:
-        actual_commit = run(["runuser", "-u", owner, "--", "git",
-                             "-C", str(PILOT), "rev-parse", "HEAD"],
-                            capture=True).stdout.strip()
-        if actual_commit != expected_commit:
-            raise RuntimeError("Pilot code changed since review; refusing to execute")
-    run(["python3", "-m", "venv", str(PILOT / ".venv")])
+    if PILOT.exists():
+        if PILOT.stat().st_uid != LIVE.stat().st_uid:
+            raise RuntimeError("Partial pilot checkout owner mismatch; refusing")
+        pilot_git = ["runuser", "-u", owner, "--", "git", "-C", str(PILOT)]
+        remote = run(pilot_git + ["remote", "get-url", "origin"],
+                     env=env_git, capture=True).stdout.strip()
+        branch = run(pilot_git + ["branch", "--show-current"],
+                     env=env_git, capture=True).stdout.strip()
+        dirty = run(pilot_git + ["status", "--porcelain", "--untracked-files=no"],
+                    env=env_git, capture=True).stdout.strip()
+        if remote != origin or branch != "feat/platform-auth" or dirty:
+            raise RuntimeError("Partial checkout modified or wrong origin/branch; refusing")
+        run(pilot_git + ["fetch", "origin", "feat/platform-auth"], env=env_git)
+        fetched = run(pilot_git + ["rev-parse", "FETCH_HEAD"],
+                      env=env_git, capture=True).stdout.strip()
+        if not expected_commit or fetched != expected_commit:
+            raise RuntimeError("Partial checkout revision changed; refusing to resume")
+        run(pilot_git + ["merge", "--ff-only", "FETCH_HEAD"], env=env_git)
+        print("Verified and fast-forwarded the previously prepared pilot checkout.")
+    else:
+        PILOT.mkdir(mode=0o750)
+        run(["chown", owner + ":" + owner, str(PILOT)])
+        try:
+            run(["runuser", "-u", owner, "--", "git", "clone",
+                 "--single-branch", "--depth", "1", "--branch", "feat/platform-auth",
+                 origin, str(PILOT)], env=env_git)
+        except subprocess.CalledProcessError:
+            shutil.rmtree(PILOT)
+            raise
+        run(["python3", "-m", "venv", str(PILOT / ".venv")])
+    actual_commit = run(["runuser", "-u", owner, "--", "git",
+                         "-C", str(PILOT), "rev-parse", "HEAD"],
+                        capture=True).stdout.strip()
+    if not expected_commit or actual_commit != expected_commit:
+        raise RuntimeError("Pilot code changed since review; refusing to execute")
     python = str(PILOT / ".venv/bin/python")
     run([python, "-m", "pip", "install", "-r", str(PILOT / "requirements.txt")])
     run([python, "-m", "scripts.sqlite_to_postgres_pilot", "--source", str(SNAPSHOT)],

@@ -9,7 +9,7 @@ from core.database import Base
 from database.models import user, base, army, market, battle, group, platform_identity
 from services.chat_onboarding import (
     create_from_chat, issue_link_from_chat, stage_link_from_chat,
-    confirm_staged_link_from_chat, entry_state,
+    confirm_staged_link_from_chat, approve_link_from_source, entry_state,
 )
 
 
@@ -68,11 +68,13 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.engine.dispose()
 
-    async def action(self, label, identifier=123, event_id=10, ref=None):
+    async def action(self, label, identifier=123, event_id=10, ref=None, payload=None):
         event = {"from_id": identifier, "peer_id": identifier,
                  "id": event_id, "text": label}
         if ref is not None:
             event["ref"] = ref
+        if payload is not None:
+            event["payload"] = json.dumps(payload)
         with patch.object(vk_bot.settings, "ENABLE_PLATFORM_AUTH", True), \
              patch.object(vk_bot, "AsyncSessionLocal", self.sessions), \
              patch.object(vk_bot, "vk_call", new_callable=AsyncMock) as send:
@@ -104,8 +106,15 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(token), 43)
         async with self.sessions() as db, db.begin():
             vk = await entry_state(db, "vk", 123)
-            await stage_link_from_chat(db, token, "telegram", 234)
-            await confirm_staged_link_from_chat(db, "telegram", 234)
+            pending = await stage_link_from_chat(db, token, "telegram", 234)
+            await confirm_staged_link_from_chat(db, "telegram", 234, pending.request_ref)
+            self.assertEqual((await entry_state(db, "telegram", 234)).status, "new")
+        requests = await self.action("Запросы привязки", event_id=13)
+        request_button = json.loads(requests["keyboard"])["buttons"][0][0]["action"]
+        approval = await self.action(request_button["label"], event_id=14,
+                                     payload=json.loads(request_button["payload"]))
+        self.assertIn("Аккаунты связаны", approval["message"])
+        async with self.sessions() as db:
             tg = await entry_state(db, "telegram", 234)
             self.assertEqual(vk.account_id, tg.account_id)
 
@@ -115,9 +124,16 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
             token, target = await issue_link_from_chat(db, "telegram", 234)
             self.assertEqual(target, "vk")
         self.assertIn("Уже играешь", (await self.action(vk_bot.VK_EXISTING))["message"])
-        self.assertIn("Персонаж найден", (await self.action(token, event_id=12))["message"])
-        done = await self.action(vk_bot.VK_CONFIRM, event_id=13)
-        self.assertIn("ВКонтакте связаны", done["message"])
+        staged = await self.action(token, event_id=12)
+        self.assertIn("Персонаж найден", staged["message"])
+        action = json.loads(staged["keyboard"])["buttons"][0][0]["action"]
+        done = await self.action(action["label"], event_id=13,
+                                 payload=json.loads(action["payload"]))
+        self.assertIn("Запрос отправлен", done["message"])
+        async with self.sessions() as db, db.begin():
+            self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
+            await approve_link_from_source(db, "telegram", 234, 123,
+                                           json.loads(action["payload"])["ref"])
         async with self.sessions() as db:
             vk = await entry_state(db, "vk", 123)
             self.assertEqual(vk.account_id, src.account_id)
@@ -141,8 +157,13 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Персонаж найден", pending["message"])
         async with self.sessions() as db:
             self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
-        confirmation = await self.action(vk_bot.VK_CONFIRM, event_id=56)
-        self.assertIn("ВКонтакте связаны", confirmation["message"])
+        action = json.loads(pending["keyboard"])["buttons"][0][0]["action"]
+        confirmation = await self.action(action["label"], event_id=56,
+                                         payload=json.loads(action["payload"]))
+        self.assertIn("Запрос отправлен", confirmation["message"])
+        async with self.sessions() as db, db.begin():
+            await approve_link_from_source(db, "telegram", 441, 123,
+                                           json.loads(action["payload"])["ref"])
         async with self.sessions() as db:
             self.assertEqual((await entry_state(db, "vk", 123)).account_id,
                              source.account_id)

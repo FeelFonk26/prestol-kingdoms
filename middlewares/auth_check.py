@@ -2,6 +2,7 @@ from typing import Callable, Dict, Any, Awaitable
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery
 from core.database import AsyncSessionLocal
+from core.config import settings
 from database.crud.user_crud import get_user
 from services.platform_accounts import resolve_account, ensure_character
 
@@ -20,6 +21,17 @@ class AuthAndDatabaseMiddleware(BaseMiddleware):
 
         if not from_user or from_user.is_bot:
             return await handler(event, data)
+
+        if settings.ENABLE_PLATFORM_AUTH and isinstance(event, Message):
+            # Private /start and /help are launch surfaces, not registration.
+            # Especially important for VK-first players opening the Telegram bot
+            # to link an existing character: an extra TG character would conflict.
+            words = (event.text or "").split()
+            command = words[0].split("@", 1)[0].lower() if words else ""
+            verify = command == "/start" and len(words) > 1 and words[1] == "verify"
+            if event.chat.type == "private" and command in ("/start", "/help") and not verify:
+                data["current_user"] = None
+                return await handler(event, data)
 
         async with AsyncSessionLocal() as session:
             try:

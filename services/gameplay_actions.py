@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from database.models.user import User
 from database.models.platform_identity import PlayerAccount, GameplayReceipt
-from database.crud import army_crud, base_crud, user_crud
+from database.crud import army_crud, base_crud, user_crud, market_crud
 from services.battle_engine import execute_attack, recharge_war_horn
 from services.platform_accounts import digest, now_utc
 
@@ -22,12 +22,19 @@ ACTIONS = {
     "recharge_horn": recharge_war_horn,
 }
 
+
+MARKET_ACTIONS = {
+    "market_sell": market_crud.create_market_listing,
+    "market_buy": market_crud.buy_market_item,
+    "market_cancel": market_crud.cancel_market_listing,
+}
+
 async def execute_action(db, account_id, body):
     if not isinstance(body, dict) or not isinstance(body.get("request_id"), str):
         raise ValueError("Invalid request")
     request_id = str(UUID(body["request_id"]))
     action = body.get("action")
-    if not isinstance(action, str) or action not in (*ACTIONS, "train_troops", "buy_vip", "raid"):
+    if not isinstance(action, str) or action not in (*ACTIONS, *MARKET_ACTIONS, "train_troops", "buy_vip", "raid"):
         raise ValueError("Invalid action")
     args = {}
     if action == "train_troops":
@@ -51,6 +58,20 @@ async def execute_action(db, account_id, body):
         if target_id == account_id:
             raise ValueError("Cannot attack own character")
         args = {"target_account_id": target_id}
+    elif action == "market_sell":
+        item_type, currency, price = (
+            body.get("item_type"), body.get("currency"), body.get("price")
+        )
+        if (item_type not in market_crud.ALLOWED_ITEM_TYPES or
+                currency not in ("GOLD", "DIAMOND") or
+                type(price) is not int or not 1 <= price <= 1_000_000_000):
+            raise ValueError("Invalid market offer")
+        args = {"item_type": item_type, "currency": currency, "price": price}
+    elif action in ("market_buy", "market_cancel"):
+        listing_id = body.get("listing_id")
+        if type(listing_id) is not int or not 0 < listing_id <= 2_147_483_647:
+            raise ValueError("Invalid listing ID")
+        args = {"listing_id": listing_id}
     fingerprint = digest(json.dumps([action, args], sort_keys=True))
     if action == "raid":
         # Lock BOTH account rows in a single stable order before users.
@@ -100,6 +121,19 @@ async def execute_action(db, account_id, body):
                     "loot_gold": outcome.loot_gold if outcome else 0,
                     "loot_diamonds": outcome.loot_diamonds if outcome else 0,
                     "defender_account_id": opponent.id}
+    elif action in MARKET_ACTIONS:
+        # The CRUD layer locks buyer/seller User rows in ID order before
+        # touching listings. Do not pre-lock the buyer here: that could
+        # deadlock against an opposite-direction sale.
+        player = (await db.execute(select(User).where(
+            User.telegram_id == account.legacy_telegram_id
+        ).options(selectinload(User.army), selectinload(User.base)))).scalar_one_or_none()
+        if player is None or player.army is None or player.base is None:
+            raise ValueError("Character incomplete")
+        result = await MARKET_ACTIONS[action](db, player, **args, commit=False)
+        response = {"ok": result[0], "message": result[-1],
+                    "gold": player.gold_coins, "diamonds": player.diamonds,
+                    "troops": player.army.total_troops, "raid_horns": player.raid_horns}
     else:
         player = (await db.execute(select(User).where(User.telegram_id == account.legacy_telegram_id)
             .options(selectinload(User.army), selectinload(User.base)).with_for_update())).scalar_one_or_none()

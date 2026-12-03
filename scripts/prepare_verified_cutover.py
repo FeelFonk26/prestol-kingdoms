@@ -17,7 +17,7 @@ from pathlib import Path
 
 os.environ.setdefault("BOT_TOKEN", "offline-migrate-only")
 from scripts.make_quiescent_snapshot import (
-    create_quiescent_snapshot, require_quiescent_services
+    create_quiescent_snapshot, require_quiescent_services, _file_state
 )
 from scripts.sqlite_to_postgres_pilot import inspect_source, copy_snapshot
 from scripts.verify_postgres_copy import verify_copy
@@ -29,16 +29,21 @@ async def prepare_verified_cutover(source: Path, target_url: str, backup_dir: Pa
     # Check before even creating the backup directory; source paths are never
     # overwritten and destination must be new/empty.
     check_services()
+    source_state = _file_state(source)
     snapshot = create_quiescent_snapshot(source, backup_dir)
     expected = inspect_source(snapshot)
     # The source must remain frozen until all old clients are switched OFF.
     check_services()
     await copy_snapshot(snapshot, target_url, expected)
     copied = await verify_copy(snapshot, target_url)
+    if _file_state(source) != source_state:
+        raise RuntimeError("Live SQLite changed after snapshot: do not stamp a stale world")
     if copied != expected:
         raise RuntimeError("Cutover verification count changed")
     world_id = await stamp_verified_world(snapshot, target_url)
     check_services()
+    if _file_state(source) != source_state:
+        raise RuntimeError("Live SQLite changed after stamp: do not deploy the new world")
     return snapshot, world_id, expected
 
 

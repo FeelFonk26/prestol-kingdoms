@@ -13,7 +13,7 @@ from services.vk_bot import vk_call, _keyboard as vk_keyboard, _text_button as v
 from core.logger import logger
 
 from aiogram import F, Router
-from aiogram.filters import Command, CommandObject
+from aiogram.filters import Command, CommandObject, BaseFilter
 from aiogram.types import (
     CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo,
 )
@@ -25,6 +25,8 @@ from services.chat_onboarding import (
     EntryState, entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
     approve_link_from_source, owner_requests, reject_owner_request, profile_from_chat,
+    begin_registration, waiting_for_registration_name, propose_registration,
+    confirm_registration, cancel_registration,
 )
 from services.platform_accounts import AccountConflict
 
@@ -128,6 +130,35 @@ async def manual_link_code(message: Message):
         await send_entry(message, message.text)
 
 
+class HasUnconfirmedRegistration(BaseFilter):
+    async def __call__(self, message: Message) -> bool:
+        if (not settings.ENABLE_PLATFORM_AUTH or message.chat.type != "private"
+                or not message.from_user or not message.text or message.text.startswith("/")):
+            return False
+        async with AsyncSessionLocal() as db:
+            return await waiting_for_registration_name(db, "telegram", message.from_user.id)
+
+
+@router.message(HasUnconfirmedRegistration())
+async def receive_registration_name(message: Message):
+    try:
+        async with AsyncSessionLocal() as db, db.begin():
+            draft = await propose_registration(db, "telegram", message.from_user.id, message.text)
+    except (ValueError, IntegrityError):
+        await message.answer("Имя должно содержать 2–24 символа: буквы, цифры, пробел или дефис. Попробуй другое.")
+        return
+    await message.answer(
+        "👑 <b>Твой будущий герой</b>\n\n"
+        f"Имя: <b>{html.escape(draft.name)}</b>\n\n"
+        "Это новый персонаж. Если уже играешь в ВК, выбери привязку вместо создания.",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✅ Создать героя", callback_data=f"onb:reg_confirm:{draft.request_ref}")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"onb:reg_cancel:{draft.request_ref}")]
+        ])
+    )
+
+
 async def notify_vk_owner(owner_id: int, target_id: int, name: str, request_ref: str) -> None:
     """After target consent is committed, notify the verified VK account owner."""
     if not settings.VK_COMMUNITY_TOKEN:
@@ -156,10 +187,34 @@ async def onboarding_callback(call: CallbackQuery):
     try:
         if action == "create":
             async with AsyncSessionLocal() as db, db.begin():
-                state = await create_from_chat(db, "telegram", uid)
-            await _reply(call, "✅ <b>Твой персонаж готов!</b>\n\n"
-                         f"👑 {html.escape(state.name or 'Воин')}\n"
-                         "Королевство доступно для игры.", keyboard(state))
+                before = await entry_state(db, "telegram", uid)
+                if before.status in ("new", "incomplete"):
+                    ref = await begin_registration(db, "telegram", uid)
+                    state = None
+                else:
+                    state = await create_from_chat(db, "telegram", uid)
+                    ref = None
+            if ref:
+                await _reply(call, "⚔️ <b>Как зовут твоего героя?</b>\n\n"
+                             "Отправь имя сообщением (2–24 символа).\n"
+                             "Уже есть герой во ВКонтакте? Не создавай второго, выбери привязку.",
+                             InlineKeyboardMarkup(inline_keyboard=[
+                                 [InlineKeyboardButton(text="❌ Отмена", callback_data=f"onb:reg_cancel:{ref}")]
+                             ]))
+            else:
+                await _reply(call, "✅ <b>Твой персонаж готов!</b>\n\n"
+                             f"👑 {html.escape(state.name or 'Воин')}\n"
+                             "Королевство доступно для игры.", keyboard(state))
+        elif action.startswith("reg_confirm:"):
+            async with AsyncSessionLocal() as db, db.begin():
+                state = await confirm_registration(db, "telegram", uid, action.split(":")[1])
+            await _reply(call, f"✅ <b>Добро пожаловать, {html.escape(state.name)}!</b>\n\n"
+                         "Твой герой создан. Крепость и стартовые ресурсы готовы.", keyboard(state))
+        elif action.startswith("reg_cancel:"):
+            async with AsyncSessionLocal() as db, db.begin():
+                await cancel_registration(db, "telegram", uid, action.split(":")[1])
+                state = await entry_state(db, "telegram", uid)
+            await _reply(call, welcome(state), keyboard(state))
         elif action == "profile":
             async with AsyncSessionLocal() as db:
                 profile = await profile_from_chat(db, "telegram", uid)

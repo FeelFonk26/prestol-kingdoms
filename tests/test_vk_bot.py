@@ -107,6 +107,21 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.action("Как-то другое сообщение"))
 
 
+    async def test_vk_market_menu_read_only_and_sqlite_trades_fail_closed(self):
+        await self.create_named()
+        home = await self.action("Начать", event_id=801)
+        buttons = json.loads(home["keyboard"])["buttons"]
+        labels = [item["action"]["label"] for row in buttons for item in row]
+        self.assertIn(vk_bot.VK_MARKET, labels)
+        market_menu = await self.action(vk_bot.VK_MARKET, event_id=802)
+        self.assertIn("Рынок королевств", market_menu["message"])
+        denied = await self.action("/sell SHIELD 40 GOLD", event_id=803)
+        self.assertIn("PostgreSQL", denied["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await db.execute(
+                __import__("sqlalchemy").select(market.MarketItem)
+            )).scalars().all(), [])
+
     async def test_vk_leaderboard_matches_canonical_telegram_character(self):
         await self.create_named()
         async with self.sessions() as db, db.begin():

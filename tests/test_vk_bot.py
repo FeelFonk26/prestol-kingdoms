@@ -106,6 +106,56 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
         self.assertIsNone(await self.action("Как-то другое сообщение"))
 
+
+    async def test_vk_daily_reward_and_vip_share_receipt_economy(self):
+        await self.create_named()
+        first = await self.action(vk_bot.VK_DAILY, event_id=301)
+        self.assertIn("Золото: 1,500", first["message"])
+        same = await self.action(vk_bot.VK_DAILY, event_id=301)
+        self.assertIn("Золото: 1,500", same["message"])
+        next_day = await self.action(vk_bot.VK_DAILY, event_id=302)
+        self.assertIn("Золото: 1,500", next_day["message"])
+        async with self.sessions() as db, db.begin():
+            player = await db.get(user.User, -123)
+            self.assertEqual(player.gold_coins, 1500)
+            player.diamonds = 450
+        menu = await self.action(vk_bot.VK_VIP, event_id=303)
+        buttons = json.loads(menu["keyboard"])["buttons"]
+        chosen = json.loads(buttons[1][0]["action"]["payload"])
+        self.assertEqual(chosen, {"game_action":"buy_vip","plan_key":"7d"})
+        result = await self.action(buttons[1][0]["action"]["label"], event_id=304,
+                                   payload=chosen)
+        self.assertIn("Алмазы: 150", result["message"])
+        repeat = await self.action(buttons[1][0]["action"]["label"], event_id=304,
+                                   payload=chosen)
+        self.assertIn("Алмазы: 150", repeat["message"])
+        async with self.sessions() as db:
+            player = await db.get(user.User, -123)
+            self.assertEqual(player.diamonds, 150)
+            self.assertTrue(player.is_vip)
+
+    async def test_vk_horn_recharge_has_confirmation_and_no_repeat_charge(self):
+        await self.create_named()
+        async with self.sessions() as db, db.begin():
+            player = await db.get(user.User, -123)
+            player.raid_horns = 2
+            player.diamonds = 10
+        menu = await self.action(vk_bot.VK_RECHARGE, event_id=405)
+        self.assertIn("за 3 игровых алмаза", menu["message"])
+        button = json.loads(menu["keyboard"])["buttons"][0][0]["action"]
+        payload = json.loads(button["payload"])
+        first = await self.action(button["label"], event_id=406, payload=payload)
+        self.assertIn("Алмазы: 7", first["message"])
+        second = await self.action(button["label"], event_id=406, payload=payload)
+        self.assertIn("Алмазы: 7", second["message"])
+        async with self.sessions() as db:
+            player = await db.get(user.User, -123)
+            self.assertEqual((player.diamonds, player.raid_horns), (7, 3))
+        with self.assertRaises(ValueError):
+            vk_bot.verified_vk_action_id(123, {})
+        with self.assertRaises(ValueError):
+            vk_bot.verified_vk_action_id(123, {"id": True})
+
     async def test_vk_profile_shows_linked_status_and_is_read_only(self):
         await self.create_named()
         response = await self.action(vk_bot.VK_PROFILE, event_id=11)

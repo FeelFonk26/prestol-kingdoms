@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models.platform_identity import (
-    PlayerAccount, PlatformIdentity, LinkChallenge,
+    PlayerAccount, PlatformIdentity, LinkChallenge, ChatLinkPending,
 )
 from database.models.user import User
 from database.crud.user_crud import get_user
 from services.platform_accounts import (
     validate_identity, resolve_account, ensure_character,
-    issue_link, consume_link, digest, now_utc, AccountConflict,
+    issue_link, consume_link, consume_link_from_hash, digest, now_utc, AccountConflict,
 )
 
 
@@ -54,11 +54,9 @@ async def create_from_chat(
     initial = await entry_state(db, platform, sender_id)
     if initial.status == "ready":
         return initial
-    if initial.status == "incomplete":
-        raise ValueError("Account without a character requires safe recovery")
-    if platform == "vk" and initial.status == "legacy":
-        # Old VK-only hero has no binding record; do not lose/replace it.
-        raise ValueError("Legacy VK character requires manual recovery")
+    # Incomplete account from an old login becomes a character only on the
+    # player's explicit chat button. Legacy VK and TG heroes retain their User.
+    # resolve_account reuses an existing PlayerAccount/PlatformIdentity.
     account = await resolve_account(db, platform, sender_id)
     key = await ensure_character(db, account, platform, sender_id)
     user = await get_user(db, key)
@@ -123,3 +121,79 @@ async def confirm_link_from_chat(
     if not player:
         raise ValueError("Linked player missing")
     return EntryState("ready", player.full_name, account_id)
+
+
+async def stage_link_from_chat(
+    db: AsyncSession, token: str, target_platform: str, target_id: int
+) -> EntryState:
+    """Preview and store ONLY the hash for an explicit confirmation button.
+
+    This runs after a private VK message with a link code or Telegram's
+    /start bind_<token>. Never create an account or character here.
+    """
+    preview = await preview_link_from_chat(db, token, target_platform, target_id)
+    challenge = await db.get(LinkChallenge, digest(token))
+    pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    if pending:
+        pending.token_hash = challenge.token_hash
+        pending.expires_at = challenge.expires_at
+    else:
+        db.add(ChatLinkPending(
+            platform=target_platform, external_id=target_id,
+            token_hash=challenge.token_hash, expires_at=challenge.expires_at,
+        ))
+    await db.flush()
+    return preview
+
+
+async def confirm_staged_link_from_chat(
+    db: AsyncSession, target_platform: str, target_id: int
+) -> EntryState:
+    """Approve the server-stored challenge; never trust a callback's token/ID.
+
+    A caller must derive platform/ID from the authenticated VK/TG bot update,
+    and commit this function and the pending deletion as one transaction.
+    """
+    validate_identity(target_platform, target_id)
+    pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    if not pending or pending.expires_at <= now_utc():
+        raise ValueError("No active confirmation; request a new link")
+    # Re-check everything at confirm time. A user may have created a second
+    # character after seeing the preview; don't silently merge that identity.
+    challenge = await db.get(LinkChallenge, pending.token_hash)
+    if (challenge is None or challenge.consumed_at
+            or challenge.expires_at <= now_utc()
+            or challenge.target_platform != target_platform):
+        raise ValueError("Link code expired or already used")
+    existing = await db.get(PlatformIdentity, (target_platform, target_id))
+    if existing and existing.account_id != challenge.account_id:
+        raise AccountConflict("Existing target character cannot be merged")
+    legacy_id = target_id if target_platform == "telegram" else -target_id
+    legacy = await db.get(User, legacy_id)
+    account = await db.get(PlayerAccount, challenge.account_id)
+    if not account or account.legacy_telegram_id is None:
+        raise ValueError("Source account has no character")
+    if legacy and account.legacy_telegram_id != legacy_id:
+        raise AccountConflict("Target has a different legacy character")
+    account_id = await consume_link_from_hash(
+        db, pending.token_hash, target_platform, target_id
+    )
+    account = await db.get(PlayerAccount, account_id)
+    key = await ensure_character(db, account, target_platform, target_id)
+    player = await get_user(db, key)
+    if player is None:
+        raise ValueError("Linked player unavailable")
+    await db.delete(pending)
+    await db.flush()
+    return EntryState("ready", player.full_name, account_id)
+
+
+async def cancel_staged_link_from_chat(
+    db: AsyncSession, target_platform: str, target_id: int
+) -> None:
+    """Cancel just this target user's pending confirmation."""
+    validate_identity(target_platform, target_id)
+    pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    if pending:
+        await db.delete(pending)
+        await db.flush()

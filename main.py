@@ -16,6 +16,8 @@ from handlers import register_all_routers
 async def start_render_health_server() -> None:
     port_str = settings.PORT
     if not port_str:
+        if settings.ENABLE_PLATFORM_AUTH:
+            raise RuntimeError('PORT is required when platform authentication is enabled')
         return
 
     try:

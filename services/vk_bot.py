@@ -10,7 +10,9 @@ from services.gameplay_actions import execute_action
 from services.game_rankings import top_characters
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
-from database.models.platform_identity import PlatformIdentity
+from database.models.platform_identity import PlatformIdentity, PlayerAccount
+from database.crud.market_crud import get_active_listings, ALLOWED_ITEM_TYPES
+from services.inventory import inventory_summary
 from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
@@ -56,6 +58,7 @@ VK_DAILY = "🎁 Ежедневная награда"
 VK_VIP = "👑 VIP"
 VK_RECHARGE = "📯 Восстановить рог"
 VK_TOP = "🏆 Рейтинг"
+VK_MARKET = "🏪 Рынок"
 VK_TOP_GOLD = "🪙 Богатейшие"
 VK_TOP_ARMY = "⚔️ Сильнейшие"
 VK_TOP_CASTLE = "🏰 Крепости"
@@ -94,6 +97,7 @@ def _menu(state):
                 [_text_button(VK_PROFILE), _text_button(VK_LINK_TG)],
                 [_text_button(VK_DAILY), _text_button(VK_VIP)],
                 [_text_button(VK_RECHARGE), _text_button(VK_TOP)],
+                _text_button(VK_MARKET),
                 _text_button("Запросы привязки"),
             )
         )
@@ -167,10 +171,12 @@ async def handle_platform_message(http, message, uid, content):
     game_payload = None
     try:
         payload = json.loads(message.get("payload") or "{}")
-        if isinstance(payload, dict) and payload.get("game_action") in ("buy_vip", "recharge_horn"):
-            # The VK update verifies sender identity; the payload chooses only
-            # a server-validated action/plan. There is no client-supplied UID.
-            game_payload = (payload["game_action"], payload.get("plan_key"))
+        if isinstance(payload, dict) and payload.get("game_action") in (
+                "buy_vip", "recharge_horn", "market_buy", "market_cancel", "market_sell"):
+            # VK sender comes ONLY from the trusted private message event;
+            # button payload is untrusted economic input and is validated in
+            # execute_action under the linked account and receipt lock.
+            game_payload = payload
         if isinstance(payload, dict) and payload.get("link_action") in ("confirm", "cancel"):
             label = VK_CONFIRM if payload["link_action"] == "confirm" else VK_CANCEL
             words = f"{label} {payload.get('ref')}"
@@ -262,19 +268,76 @@ async def handle_platform_message(http, message, uid, content):
                     f"🏰 Крепость: уровень {profile.castle_level}\n⚔️ Войска: {profile.troops:,}\n\n"
                     f"🔗 Telegram {tg} | ВКонтакте {vk}")
             keyboard = _keyboard(_text_button(VK_LINK_TG), _text_button(VK_MENU, color="secondary"))
-        elif words == VK_DAILY or game_payload:
-            if game_payload:
-                action, plan = game_payload
-            else:
-                action, plan = "claim_daily", None
+        elif words == VK_MARKET:
+            async with AsyncSessionLocal() as db:
+                ready = await entry_state(db, "vk", uid)
+                if ready.status != "ready" or not ready.account_id:
+                    raise ValueError("Сначала создай или восстанови персонажа")
+                account = await db.get(PlayerAccount, ready.account_id)
+                if account is None or account.legacy_telegram_id is None:
+                    raise ValueError("Персонаж не найден")
+                own = account.legacy_telegram_id
+                stock = await inventory_summary(db, own)
+                listings = await get_active_listings(db, limit=6)
+            stock_lines = [
+                f"• {ALLOWED_ITEM_TYPES.get(item['type'], item['type'])}: "
+                f"{item['available']} свободно, {item['reserved']} на рынке"
+                for item in stock
+            ]
+            listing_lines = [
+                f"#{item.id} {item.item_name}: {item.price:,} "
+                f"{'💎' if item.currency == 'DIAMOND' else '🪙'}"
+                for item in listings
+            ]
+            body = (
+                "🏪 Рынок королевств — общий для ТГ и ВК.\\n\\n"
+                "Мои предметы:\\n" + ("\\n".join(stock_lines) if stock_lines else "Пока нет") +
+                "\\n\\nОбъявления:\\n" + ("\\n".join(listing_lines) if listing_lines else "Пока нет") +
+                "\\n\\nВыставить: /sell SHIELD 100 GOLD\\n"
+                "Купить: /buy 123\\nСнять своё: /cancel_sell 123\\n"
+                "Или открой Mini App для удобной торговли."
+            )
+            buttons = []
+            for listing in listings:
+                mine = listing.seller_id == own
+                buttons.append(_text_button(
+                    ("↩️ Снять" if mine else "🛒 Купить") + f" #{listing.id} · {listing.price:,}",
+                    payload={"game_action": "market_cancel" if mine else "market_buy",
+                             "listing_id": listing.id}
+                ))
+            keyboard = _keyboard(*buttons, _text_button(VK_MENU, color="secondary"))
+        elif (words == VK_DAILY or game_payload or
+              normal.split(" ", 1)[0] in ("/sell", "/buy", "/cancel_sell")):
             request_id = verified_vk_action_id(uid, message)
+            if game_payload:
+                action = game_payload["game_action"]
+                keys = {
+                    "buy_vip": ("plan_key",),
+                    "recharge_horn": (),
+                    "market_sell": ("item_type", "price", "currency"),
+                    "market_buy": ("listing_id",),
+                    "market_cancel": ("listing_id",),
+                }[action]
+                args = {key: game_payload.get(key) for key in keys}
+            elif words == VK_DAILY:
+                action, args = "claim_daily", {}
+            else:
+                command = words.split()
+                if command[0].casefold() == "/sell" and len(command) == 4:
+                    action = "market_sell"
+                    args = {"item_type": command[1].upper(),
+                            "price": int(command[2]),
+                            "currency": command[3].upper()}
+                elif command[0].casefold() in ("/buy", "/cancel_sell") and len(command) == 2:
+                    action = "market_buy" if command[0].casefold() == "/buy" else "market_cancel"
+                    args = {"listing_id": int(command[1])}
+                else:
+                    raise ValueError("Некорректная команда рынка")
             async with AsyncSessionLocal() as db, db.begin():
                 ready = await entry_state(db, "vk", uid)
                 if ready.status != "ready" or not ready.account_id:
-                    raise ValueError("Создай или восстанови персонажа перед получением награды")
-                payload_action = {"action": action, "request_id": request_id}
-                if action == "buy_vip":
-                    payload_action["plan_key"] = plan
+                    raise ValueError("Создай или восстанови персонажа перед действием")
+                payload_action = {"action": action, "request_id": request_id, **args}
                 result = await execute_action(db, ready.account_id, payload_action)
             body, keyboard = _menu(ready)
             body = (result["message"] + "\n\n"

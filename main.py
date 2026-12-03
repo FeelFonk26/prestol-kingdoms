@@ -82,7 +82,7 @@ async def main() -> None:
 
     # 1. Initialize Database Schema
     await init_db()
-    if settings.ENABLE_PLATFORM_AUTH and settings.ENVIRONMENT.lower() == "production":
+    if settings.ENABLE_PLATFORM_AUTH and (settings.ENVIRONMENT.lower() == "production" or settings.BOT_ONLY):
         # Do not open a port, start polling, or even expose Mini App before
         # checking the cutover-stamped identity on the ACTUAL connected database.
         from core.database import AsyncSessionLocal

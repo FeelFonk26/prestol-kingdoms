@@ -103,7 +103,19 @@ async def buy_market_item(session: AsyncSession, buyer: User,
             return False, "Недостаточно средств."
         setattr(locked_buyer, field, getattr(locked_buyer, field) - listing.price)
         setattr(locked_seller, field, getattr(locked_seller, field) + listing.price)
-        # Conditional transfer also guards against an out-of-band inventory change.\n        transfer = await session.execute(\n            update(OwnedItem).where(\n                OwnedItem.id == escrow.item_id,\n                OwnedItem.owner_id == locked_seller.telegram_id,\n                OwnedItem.item_type == listing.item_type,\n            ).values(owner_id=locked_buyer.telegram_id)\n        )\n        if transfer.rowcount != 1:\n            await session.rollback()\n            return False, "Предмет изменился во время покупки. Попробуйте позже."\n        listing.is_active = False\n        await session.delete(escrow)
+        # Conditional transfer also guards against an out-of-band inventory change.
+        transfer = await session.execute(
+            update(OwnedItem).where(
+                OwnedItem.id == escrow.item_id,
+                OwnedItem.owner_id == locked_seller.telegram_id,
+                OwnedItem.item_type == listing.item_type,
+            ).values(owner_id=locked_buyer.telegram_id)
+        )
+        if transfer.rowcount != 1:
+            await session.rollback()
+            return False, "Предмет изменился во время покупки. Попробуйте позже."
+        listing.is_active = False
+        await session.delete(escrow)
         await session.commit()
         return True, "Покупка завершена. Предмет добавлен в инвентарь."
     except Exception:

@@ -3,6 +3,9 @@ import os
 os.environ.setdefault("BOT_TOKEN", "test-token")
 import sqlite3
 import tempfile
+import base64
+import json
+import hashlib
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -14,7 +17,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from core.database import Base
 from database.models import army, base, battle, group, market, platform_identity, user
-from scripts.sqlite_to_postgres_pilot import inspect_source, connect_readonly, copy_snapshot
+from scripts.sqlite_to_postgres_pilot import inspect_source, connect_readonly, copy_snapshot, archive_table
 
 
 class SQLitePilotFixture:
@@ -39,6 +42,20 @@ class SQLitePilotFixture:
             conn.execute(insert(group.GroupSettings).values(chat_id=-100500,
                 title="Тестовый союз"))
         engine.dispose()
+        # The live VPS contains a sidecar table from the old prestol-api.
+        # Preserve its schema, index, data and BLOB exactly; do not execute it.
+        with sqlite3.connect(self.path) as conn:
+            conn.execute(
+                "CREATE TABLE prestol_api_actions ("
+                "request_key TEXT PRIMARY KEY, payload BLOB, result REAL, updated_at TEXT)"
+            )
+            conn.execute(
+                "CREATE INDEX old_api_idx ON prestol_api_actions (updated_at)"
+            )
+            conn.execute(
+                "INSERT INTO prestol_api_actions VALUES (?, ?, ?, ?)",
+                ("test-receipt", b"\x00\xff\x11record", 1.25, "2026-12-03T10:00:00"),
+            )
 
     def tearDown(self):
         self.temp.cleanup()
@@ -54,6 +71,7 @@ class MigrationSafetyTests(SQLitePilotFixture, unittest.TestCase):
         self.assertEqual(count["market_items"], 1)
         self.assertEqual(count["battle_logs"], 1)
         self.assertEqual(count["group_settings"], 1)
+        self.assertEqual(count["prestol_api_actions"], 1)
         self.assertEqual(before, self.path.read_bytes())
 
     def test_unrecognized_tables_stop_copy_before_any_writes(self):
@@ -112,6 +130,22 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await db.execute(select(market.MarketItem.id))).scalar_one(), 12)
                 self.assertEqual((await db.execute(select(battle.BattleLog.id))).scalar_one(), 19)
                 self.assertEqual((await db.execute(select(group.GroupSettings.chat_id))).scalar_one(), -100500)
+                schema_s, rows_s, n, digest = (await db.execute(
+                    select(archive_table.c.schema_json, archive_table.c.rows_json,
+                           archive_table.c.row_count, archive_table.c.sha256)
+                    .where(archive_table.c.table_name == "prestol_api_actions")
+                )).one()
+                self.assertEqual(n, 1)
+                self.assertEqual(hashlib.sha256(rows_s.encode("utf-8")).hexdigest(), digest)
+                rows = json.loads(rows_s)
+                self.assertEqual(rows[0][0], ["text", "test-receipt"])
+                self.assertEqual(
+                    base64.b64decode(rows[0][1][1]), b"\x00\xff\x11record"
+                )
+                self.assertEqual(rows[0][2], ["real", "1.25"])
+                ddl = json.loads(schema_s)
+                self.assertTrue(any(o["name"] == "old_api_idx" for o in ddl["objects"]))
+
                 self.assertEqual((await db.execute(text("SELECT nextval(pg_get_serial_sequence('market_items', 'id'))"))).scalar_one(), 13)
         finally:
             await engine.dispose()

@@ -21,6 +21,8 @@ from scripts.sqlite_to_postgres_pilot import inspect_source, connect_readonly, c
 from scripts.verify_postgres_copy import verify_copy
 from scripts.stamp_verified_world import stamp_verified_world, file_sha256
 from scripts.make_quiescent_snapshot import create_quiescent_snapshot, require_quiescent_services
+from scripts.audit_shared_world import verify_both_connections
+from tests.test_shared_world_audit import env as world_env
 from services.deployment_checks import validate_world_connection
 from database.models.platform_identity import SharedWorldBinding
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -202,6 +204,10 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
         try:
             sessions = async_sessionmaker(engine, expire_on_commit=False)
             self.assertEqual(await validate_world_connection(sessions, world_id), world_id)
+            bot = world_env(self.target_url, world=world_id, role="bot")
+            api = world_env(self.target_url, world=world_id, role="api")
+            self.assertEqual(await verify_both_connections(bot, api), world_id)
+
             with self.assertRaisesRegex(RuntimeError, "does NOT match"):
                 await validate_world_connection(sessions, str(uuid4()))
             async with engine.connect() as con:

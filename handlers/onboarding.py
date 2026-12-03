@@ -5,6 +5,12 @@ as the VK bot/Mini Apps. Pilot API_ONLY=True does not poll Telegram.
 """
 import html
 import re
+import hashlib
+import aiohttp
+from sqlalchemy import select
+from database.models.platform_identity import PlatformIdentity
+from services.vk_bot import vk_call, _keyboard as vk_keyboard, _text_button as vk_text_button
+from core.logger import logger
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
@@ -122,6 +128,23 @@ async def manual_link_code(message: Message):
         await send_entry(message, message.text)
 
 
+async def notify_vk_owner(owner_id: int, target_id: int, name: str, request_ref: str) -> None:
+    """After target consent is committed, notify the verified VK account owner."""
+    if not settings.VK_COMMUNITY_TOKEN:
+        return
+    safe_name = " ".join((name or "Игрок Telegram").split())[:64]
+    key = f"vk-link:{owner_id}:{target_id}:{request_ref}".encode()
+    random_id = (int.from_bytes(hashlib.blake2s(key, digest_size=4).digest(), "big") & 0x7fffffff) or 1
+    keyboard = vk_keyboard([
+        vk_text_button("✅ Подтвердить связь", payload={"link_action": "allow", "target": target_id, "ref": request_ref}),
+        vk_text_button("❌ Отклонить", color="negative", payload={"link_action": "deny", "target": target_id, "ref": request_ref}),
+    ])
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
+        await vk_call(http, "messages.send", peer_id=owner_id, random_id=random_id,
+                      message=f"🔗 Запрос на привязку\\nTelegram: {safe_name}\\n\\nРазрешай только если это твой аккаунт.",
+                      keyboard=keyboard)
+
+
 @router.callback_query(F.data.startswith("onb:"))
 async def onboarding_callback(call: CallbackQuery):
     if not settings.ENABLE_PLATFORM_AUTH or not call.message or call.message.chat.type != "private":
@@ -175,7 +198,15 @@ async def onboarding_callback(call: CallbackQuery):
         elif action.startswith("confirm:"):
             async with AsyncSessionLocal() as db, db.begin():
                 state = await confirm_staged_link_from_chat(db, "telegram", uid, action.split(":")[1])
-            await _reply(call, "Запрос отправлен. Открой исходный бот и выбери «Запросы привязки».")
+                owner = (await db.execute(select(PlatformIdentity).where(
+                    PlatformIdentity.account_id == state.account_id,
+                    PlatformIdentity.platform == "vk"))).scalar_one()
+                owner_id = owner.external_id
+            try:
+                await notify_vk_owner(owner_id, uid, call.from_user.full_name, state.request_ref)
+            except Exception as exc:
+                logger.warning("VK link approval notification failed: %s", type(exc).__name__)
+            await _reply(call, "✅ Запрос сохранён. Заверши привязку в исходном боте, подтвердив запрос владельца.")
         elif action.startswith("cancel:"):
             async with AsyncSessionLocal() as db, db.begin():
                 await cancel_staged_link_from_chat(db, "telegram", uid, action.split(":")[1])

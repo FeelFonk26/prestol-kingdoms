@@ -10,6 +10,7 @@ from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
+    approve_link_from_source,
 )
 from services.platform_accounts import AccountConflict
 from core.config import settings
@@ -182,8 +183,13 @@ async def handle_platform_message(http, message, uid, content):
         elif words == VK_CONFIRM:
             async with AsyncSessionLocal() as db, db.begin():
                 state = await confirm_staged_link_from_chat(db, "vk", uid)
+            body = f"Запрос ожидает владельца. В исходном боте отправь /approve {uid}."
+            keyboard = _keyboard(_text_button(VK_MENU))
+        elif re.fullmatch(r"/approve [0-9]{1,19}", words):
+            async with AsyncSessionLocal() as db, db.begin():
+                state = await approve_link_from_source(db, "vk", uid, int(words.split()[1]))
             body, keyboard = _menu(state)
-            body = "✅ Telegram и ВКонтакте связаны!\n\n" + body
+            body = "✅ Аккаунты связаны!\n\n" + body
         elif words == VK_CANCEL:
             async with AsyncSessionLocal() as db, db.begin():
                 await cancel_staged_link_from_chat(db, "vk", uid)

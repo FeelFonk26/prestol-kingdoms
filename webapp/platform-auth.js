@@ -31,6 +31,8 @@ window.PrestolAuth = (() => {
       };
       const messages = {
         account_conflict: 'Оба аккаунта уже содержат разных персонажей. Автоматическая привязка без потери прогресса пока недоступна. Ни один персонаж не изменён.',
+        registration_required: 'Сначала создай или восстанови персонажа в личке VK-сообщества либо Telegram-бота.',
+        chat_link_required: 'Для привязки нужно подтвердить персонажа в личных сообщениях второго бота.',
         link_failed: 'Код привязки недействителен, уже использован или истёк. Создайте новый код на исходной платформе.',
         authentication_failed: 'Не удалось подтвердить вход. Закройте приложение и откройте его заново.',
         vk_unavailable: 'Авторизация ВКонтакте ещё не настроена на сервере.',
@@ -65,7 +67,7 @@ window.PrestolAuth = (() => {
     throw new Error('Откройте игру через Telegram или ВКонтакте');
   }
 
-  async function login(linkToken) {
+  async function login() {
     const tg = window.Telegram?.WebApp;
     const query = new URLSearchParams(location.search);
     let result;
@@ -73,16 +75,10 @@ window.PrestolAuth = (() => {
       const bridge = window.vkBridge;
       if (!bridge?.send) throw new Error('VK Bridge недоступен');
       await bridge.send('VKWebAppInit');
-      result = await request('vk', {
-        launch_params: location.search,
-        ...(linkToken ? {link_token: linkToken} : {})
-      });
+      result = await request('vk', {launch_params: location.search});
     } else if (tg?.initData) {
       tg.ready();
-      result = await request(linkToken ? 'link/telegram' : 'telegram', {
-        initData: tg.initData,
-        ...(linkToken ? {link_token: linkToken} : {})
-      });
+      result = await request('telegram', {initData: tg.initData});
     } else {
       throw new Error('Откройте игру через Telegram или ВКонтакте');
     }

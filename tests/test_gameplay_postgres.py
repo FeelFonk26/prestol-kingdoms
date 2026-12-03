@@ -81,3 +81,33 @@ class ConcurrentGameplayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(player.diamonds, 100)
             self.assertEqual(player.membership_tier, "VIP")
             self.assertIsNotNone(player.membership_expires_at)
+
+    async def test_opposing_raids_use_stable_locks_and_conserve_gold(self):
+        from sqlalchemy import select, func
+        from database.models.battle import BattleLog
+        target_uid = uuid4().int % (2**62) + 1
+        async with self.sessions() as db, db.begin():
+            db.add(user.User(telegram_id=target_uid, gold_coins=1000,
+                             army=army.UserArmy(), base=base.UserBase()))
+            await db.flush()
+            target_id = (await resolve_account(db, "telegram", target_uid)).id
+        async def raid(attacker_id, defender_id):
+            async with self.sessions() as db, db.begin():
+                return await execute_action(db, attacker_id, {
+                    "request_id": str(uuid4()), "action": "raid",
+                    "target_account_id": defender_id
+                })
+        one, two = await asyncio.wait_for(asyncio.gather(
+            raid(self.account, target_id), raid(target_id, self.account)), timeout=15)
+        self.assertTrue(one["ok"])
+        self.assertTrue(two["ok"])
+        self.assertFalse(one["victory"])
+        self.assertFalse(two["victory"])
+        async with self.sessions() as db:
+            first = await db.get(user.User, self.uid)
+            second = await db.get(user.User, target_uid)
+            self.assertEqual(first.gold_coins + second.gold_coins, 2000)
+            self.assertEqual((first.raid_horns, second.raid_horns), (2, 2))
+            battles = (await db.execute(select(func.count()).select_from(BattleLog)
+                      .where(BattleLog.attacker_id.in_([self.uid, target_uid])))).scalar_one()
+            self.assertEqual(battles, 2)

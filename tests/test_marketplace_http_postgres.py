@@ -8,6 +8,7 @@ import time
 import unittest
 from urllib.parse import urlencode
 from uuid import uuid4
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("BOT_TOKEN", "test-token")
 from aiohttp import web
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 from core.database import Base
 from database.models import user, base, army, market, battle, group, platform_identity
-from services import auth_api
+from services import auth_api, vk_bot
 from services.chat_onboarding import (
     create_from_chat, issue_link_from_chat, stage_link_from_chat,
     confirm_staged_link_from_chat, approve_link_from_source,
@@ -124,6 +125,33 @@ class SharedMarketHTTPTests(unittest.IsolatedAsyncioTestCase):
             headers={"Authorization": "Bearer " + token})
         self.assertEqual(response.status, 200)
         return await response.json()
+
+    async def vk_message(self, uid, content, message_id):
+        message = {"from_id": uid, "peer_id": uid, "id": message_id,
+                   "text": content}
+        with patch.object(vk_bot.settings, "ENABLE_PLATFORM_AUTH", True), \\
+             patch.object(vk_bot, "AsyncSessionLocal", self.sessions), \\
+             patch.object(vk_bot, "vk_call", new_callable=AsyncMock) as sent:
+            await vk_bot.handle_message(None, message)
+            sent.assert_awaited_once()
+            return sent.await_args.kwargs["message"]
+
+    async def test_vk_chat_commands_trade_with_same_tg_mini_app_inventory(self):
+        sold = await self.vk_message(701, "/sell SHIELD 40 GOLD", 501)
+        self.assertIn("Предмет выставлен", sold)
+        listing_id = (await self.overview(self.seller_tg))["listings"][0]["id"]
+        purchase = await self.vk_message(702, f"/buy {listing_id}", 502)
+        self.assertIn("Покупка завершена", purchase)
+        duplicate = await self.vk_message(702, f"/buy {listing_id}", 502)
+        self.assertEqual(duplicate, purchase)
+        buyer_market = await self.overview(self.buyer_tg)
+        self.assertEqual(buyer_market["inventory"],
+                         [{"type": "SHIELD", "available": 1, "reserved": 0}])
+        self.assertEqual(buyer_market["listings"], [])
+        async with self.sessions() as db:
+            seller = await db.get(user.User, 601)
+            buyer = await db.get(user.User, 602)
+            self.assertEqual((seller.gold_coins, buyer.gold_coins), (1040, 960))
 
     async def test_sale_from_telegram_purchase_from_vk_and_replay_from_tg(self):
         status, sold = await self.action(self.seller_tg, "market_sell",

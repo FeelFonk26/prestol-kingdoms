@@ -1,5 +1,8 @@
 """Startup guardrails for production platform-auth rollout."""
 from urllib.parse import urlsplit
+from uuid import UUID
+from sqlalchemy import select
+from database.models.platform_identity import SharedWorldBinding
 
 
 def validate_deployment(settings):
@@ -18,3 +21,33 @@ def validate_deployment(settings):
         raise RuntimeError("VK_APP_ID and VK_APP_SECRET are required for VK Mini App login")
     if not getattr(settings, "API_ONLY", False) and (not settings.VK_COMMUNITY_TOKEN or not settings.VK_GROUP_ID):
         raise RuntimeError("VK community token and group ID are required for the dual-platform bot")
+    if settings.ENVIRONMENT.lower() == "production":
+        supplied = getattr(settings, "EXPECTED_WORLD_ID", "")
+        try:
+            if str(UUID(supplied)) != supplied:
+                raise ValueError("Invalid UUID format")
+        except (ValueError, AttributeError, TypeError):
+            raise RuntimeError("Production shared-platform services require EXPECTED_WORLD_ID")
+
+
+
+async def validate_world_connection(session_factory, expected_world_id: str):
+    """Fail startup closed unless the connected PostgreSQL is the approved world.
+
+    Two URLs that only *look* alike do not imply the same DB. Both production
+    workers must query the same randomly stamped world before serving traffic.
+    """
+    try:
+        if str(UUID(expected_world_id)) != expected_world_id:
+            raise ValueError("Invalid world ID")
+    except (ValueError, TypeError, AttributeError):
+        raise RuntimeError("World ID missing or malformed")
+    async with session_factory() as db:
+        if db.get_bind().dialect.name != "postgresql":
+            raise RuntimeError("The shared world is not PostgreSQL")
+        binding = (await db.execute(
+            select(SharedWorldBinding).where(SharedWorldBinding.key == "primary")
+        )).scalar_one_or_none()
+        if binding is None or binding.world_id != expected_world_id:
+            raise RuntimeError("Connected PostgreSQL does NOT match the approved world")
+        return binding.world_id

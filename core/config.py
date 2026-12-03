@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     VK_GROUP_ID: int = 0
     ENABLE_PLATFORM_AUTH: bool = False
     PORT: int = 0
+    API_BIND_HOST: str = "127.0.0.1"  # Production VPS: expose only through HTTPS reverse proxy
 
     # Game Economy Defaults
     STARTING_GOLD: int = 1000

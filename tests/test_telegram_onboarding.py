@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, patch
 from aiogram.types import Message, User as TelegramUser, Chat
 from core.config import settings
 from handlers.start import cmd_start, cmd_help
+from handlers.onboarding import keyboard, welcome
+from services.chat_onboarding import EntryState
 from middlewares import auth_check
 
 
@@ -34,17 +36,37 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
                     sessions.assert_not_called()
                     callback.assert_awaited_once()
 
-    async def test_start_renders_web_app_button_without_existing_user(self):
+    async def test_start_renders_registration_choices_without_character(self):
         event = message("/start")
         with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch("handlers.onboarding.AsyncSessionLocal") as sessions, \
+             patch("handlers.onboarding.entry_state", new_callable=AsyncMock) as lookup, \
              patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+            lookup.return_value = EntryState("new")
             await cmd_start(event, None)
         answer.assert_awaited_once()
-        arguments = answer.await_args
-        self.assertIn("ПРЕСТОЛ", arguments.args[0])
-        self.assertEqual(arguments.kwargs["parse_mode"], "HTML")
-        button = arguments.kwargs["reply_markup"].inline_keyboard[0][0]
-        self.assertEqual(button.web_app.url, settings.MINI_APP_URL)
+        self.assertIn("ПРЕСТОЛ", answer.await_args.args[0])
+        buttons = answer.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(buttons[0][0].callback_data, "onb:create")
+        self.assertEqual(buttons[1][0].callback_data, "onb:existing")
+        self.assertFalse(any(b.web_app for row in buttons for b in row))
+        lookup.assert_awaited_once()
+
+    async def test_existing_player_goes_straight_to_game(self):
+        event = message("/start")
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch("handlers.onboarding.AsyncSessionLocal"), \
+             patch("handlers.onboarding.entry_state", new_callable=AsyncMock) as lookup, \
+             patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+            lookup.return_value = EntryState("ready", "Воин", "account-1")
+            await cmd_start(event, None)
+        self.assertIn("С возвращением", answer.await_args.args[0])
+        btn = answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+        self.assertEqual(btn.web_app.url, settings.MINI_APP_URL)
+        self.assertEqual(
+            answer.await_args.kwargs["reply_markup"].inline_keyboard[1][0].callback_data,
+            "onb:issue"
+        )
 
     async def test_help_requires_no_existing_character(self):
         event = message("/help")
@@ -60,7 +82,7 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(settings, "ENABLE_PLATFORM_AUTH", False), \
              patch.object(auth_check, "AsyncSessionLocal") as sessions, \
              patch.object(auth_check, "get_or_create_user", new_callable=AsyncMock) as legacy, \
-             patch.object(auth_check, "resolve_account", new_callable=AsyncMock) as shared:
+             patch.object(auth_check, "entry_state", new_callable=AsyncMock) as shared:
             legacy.return_value = object()
             result = await auth_check.AuthAndDatabaseMiddleware()(callback, event, {})
             self.assertEqual(result, "handled")

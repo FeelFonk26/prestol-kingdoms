@@ -57,7 +57,7 @@ def normalize_character_name(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError("Введите имя персонажа")
     value = " ".join(value.strip().split())
-    if not 2 <= len(value) <= 24 or not re.fullmatch(r"[^\\W_][\\w -]{1,23}", value, re.UNICODE):
+    if not 2 <= len(value) <= 24 or not re.fullmatch(r"[^\W_][\w -]{1,23}", value, re.UNICODE):
         raise ValueError("Имя: 2–24 буквы или цифры; разрешены пробел и дефис")
     if not any(ch.isalpha() for ch in value):
         raise ValueError("Имя должно содержать буквы")

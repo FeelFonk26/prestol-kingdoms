@@ -176,7 +176,8 @@ async def handle_platform_message(http, message, uid, content):
                 "🔗 Привязка Telegram\n\n"
                 "Нажми кнопку ниже и подтверди вход в Telegram-боте.\n"
                 "Тот же персонаж и весь прогресс останутся общими.\n"
-                "Ссылка одноразовая и действует 5 минут. Не передавай её другим."
+                "Ссылка одноразовая и действует 5 минут. Не передавай её другим.\n\n"
+                f"Если ссылка не открывается, отправь код в Telegram: {token}"
             )
             keyboard = _keyboard(
                 _url_button("📲 Подключить Telegram", url),
@@ -191,8 +192,8 @@ async def handle_platform_message(http, message, uid, content):
                 "Привязать этого героя из Telegram к текущему ВКонтакте?"
             )
             keyboard = _keyboard(
-                _text_button(VK_CONFIRM),
-                _text_button(VK_CANCEL, color="negative"),
+                _text_button(VK_CONFIRM, payload={"link_action":"confirm","ref":preview.request_ref}),
+                _text_button(VK_CANCEL, color="negative", payload={"link_action":"cancel","ref":preview.request_ref}),
             )
         elif words.startswith(VK_CONFIRM + " "):
             async with AsyncSessionLocal() as db, db.begin():
@@ -203,7 +204,7 @@ async def handle_platform_message(http, message, uid, content):
             async with AsyncSessionLocal() as db:
                 requests = await owner_requests(db, "vk", uid)
             body = "Запросы привязки" if requests else "Нет активных запросов."
-            keyboard = _keyboard(*[[_text_button(f"Разрешить {target}", payload={"link_action":"allow","target":target,"ref":ref}), _text_button("Отклонить", color="negative", payload={"link_action":"deny","target":target,"ref":ref})] for target, ref in requests[:5]], _text_button(VK_MENU))
+            keyboard = _keyboard(*[[_text_button(f"Разрешить {target}", payload={"link_action":"allow","target":target,"ref":ref}), _text_button("Отклонить", color="negative", payload={"link_action":"deny","target":target,"ref":ref})] for target, ref in requests[:4]], _text_button(VK_MENU))
         elif re.fullmatch(r"Отклонить [0-9]{1,19} [a-f0-9]{24}", words):
             async with AsyncSessionLocal() as db, db.begin():
                 await reject_owner_request(db, "vk", uid, int(words.split()[1]), words.split()[2])

@@ -141,3 +141,36 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["error"], "account_conflict")
         self.assertEqual(await self.profile(telegram["token"]), telegram_before)
         self.assertEqual(await self.profile(vk["token"]), vk_before)
+
+    async def test_signed_status_does_not_create_new_characters(self):
+        for platform, signed_body, login_endpoint, login_body in (
+            ("telegram", {"platform":"telegram", "initData":telegram_launch(9090)},
+             "/api/auth/telegram", {"initData":telegram_launch(9090)}),
+            ("vk", {"platform":"vk", "launch_params":vk_launch(8080)},
+             "/api/auth/vk", {"launch_params":vk_launch(8080)}),
+        ):
+            with self.subTest(platform=platform):
+                status, result = await self.post("/api/auth/status", signed_body)
+                self.assertEqual(status, 200)
+                self.assertEqual(result, {"recognized": False})
+                # Probing alone cannot populate account mappings or characters.
+                async with self.sessions() as db:
+                    count = await db.execute(__import__("sqlalchemy").select(
+                        __import__("sqlalchemy").func.count()).select_from(
+                        platform_identity.PlatformIdentity))
+                    self.assertEqual(count.scalar_one(), 0 if platform == "telegram" else 1)
+                status, account = await self.post(login_endpoint, login_body)
+                self.assertEqual(status, 200)
+                status, result = await self.post("/api/auth/status", signed_body)
+                self.assertEqual(status, 200)
+                self.assertEqual(result, {"recognized": True})
+                self.assertEqual((await self.profile(account["token"]))[0], 200)
+
+    async def test_unsigned_status_cannot_enumerate_identity(self):
+        status, response = await self.post("/api/auth/status", {
+            "platform":"telegram", "initData":"unverified"})
+        self.assertEqual(status, 401)
+        self.assertEqual(response["error"], "authentication_failed")
+        status, response = await self.post("/api/auth/status", {
+            "platform":"vk", "launch_params": "vk_app_id=54935736&vk_user_id=123"})
+        self.assertEqual(status, 401)

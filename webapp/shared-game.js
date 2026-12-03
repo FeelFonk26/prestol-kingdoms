@@ -287,8 +287,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(busy)return;
     busy=true;
     try {
-      if(!signedIn){await PrestolAuth.login(el('link').value.trim()||undefined); signedIn=true;}
-      el('link').value='';
+      if(!signedIn){await PrestolAuth.login(); signedIn=true;}
       const parts=await Promise.all(['citadel','barracks'].map(async name=>{
         const r=await fetch('components/'+name+'-ru.html');
         if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
@@ -300,16 +299,16 @@ document.addEventListener('DOMContentLoaded',()=>{
       }
       await refresh();
       el('login').hidden=true;
-      el('link').hidden=true;
-      el('link-label').hidden=true;
+      el('chat-entry').hidden=true;
+      el('create').hidden=false;
       el('create').disabled=false;
       el('main-content').hidden=false;
       notice('Вход выполнен');
     }catch(e){notice(e.message);}
     finally{busy=false;}
   };
-  // Existing signed platform identities resume automatically. First-time
-  // visitors choose whether to create a character or enter a linking code.
+  // The bot chat is the only registration surface. Mini App sign-in never
+  // creates a character for a first-time visitor.
   (async () => {
     try {
       const identity = await PrestolAuth.status();
@@ -317,10 +316,12 @@ document.addEventListener('DOMContentLoaded',()=>{
         notice('Возвращаемся в твоё королевство…');
         el('login').click();
       } else {
-        el('login').textContent = 'Создать персонажа / привязать';
-        notice('Первый вход. Создай персонажа или сначала введи код привязки с другой платформы, чтобы сохранить общий прогресс.');
+        el('login').hidden=true;
+        el('chat-entry').hidden=false;
+        notice('Сначала выбери «Создать персонажа» или «У меня уже есть персонаж» в личных сообщениях бота.');
       }
     } catch (error) {
+      el('login').hidden=true;
       notice(error.message);
     }
   })();
@@ -328,18 +329,27 @@ document.addEventListener('DOMContentLoaded',()=>{
     try {
       const result = await PrestolAuth.createLink();
       issuedLinkCode = result.link_token;
-      el('link-code').hidden=false;
-      el('link-code').textContent=issuedLinkCode;
-      el('copy-link').hidden=false;
-      notice('Код для '+(result.target_platform==='vk'?'ВКонтакте':'Telegram')+
-        ' действует 5 минут. Открой игру на второй платформе и вставь его перед входом.');
+      if(result.target_platform==='telegram') {
+        const url='https://t.me/PrestolKingdomsBot?start=bind_'+encodeURIComponent(issuedLinkCode);
+        el('open-link').href=url;
+        el('open-link').hidden=false;
+        el('link-code').hidden=true;
+        el('copy-link').hidden=true;
+        notice('Нажми «Подтвердить в Telegram». Ссылка одноразовая и действует 5 минут.');
+      } else {
+        el('open-link').hidden=true;
+        el('link-code').hidden=false;
+        el('link-code').textContent=issuedLinkCode;
+        el('copy-link').hidden=false;
+        notice('Отправь код в личные сообщения сообщества ВК, затем подтверди персонажа. Код действует 5 минут.');
+      }
     } catch (error) { notice(error.message); }
   };
   el('copy-link').onclick=async()=>{
     if(!issuedLinkCode)return;
     try {
       await navigator.clipboard.writeText(issuedLinkCode);
-      notice('Код скопирован. Вставь его при первом входе на второй платформе.');
+      notice('Код скопирован. Отправь его в личные сообщения сообщества ВК.');
     } catch (_) {
       notice('Автокопирование недоступно. Выдели код выше и скопируй вручную.');
     }

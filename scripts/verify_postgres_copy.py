@@ -65,25 +65,31 @@ async def verify_copy(source: Path, url: str) -> dict[str, int]:
             with connect_readonly(source) as sqlite:
                 for table in Base.metadata.sorted_tables:
                     name = table.name
+                    if name == "platform_world_binding":
+                        # The source may already have an EMPTY ORM-created world
+                        # table (test/staging), or no such table (actual old SQLite).
+                        # Exactly one new verified stamp is permitted afterwards.
+                        if expected.get(name, 0):
+                            raise ValueError("Legacy SQLite must not contain a world stamp")
+                        if name in present:
+                            stamps = (await pg.execute(select(
+                                table.c.key, table.c.source_snapshot_sha256
+                            ))).all()
+                            if stamps:
+                                digest = hashlib.sha256()
+                                with open(source, "rb") as frozen:
+                                    for chunk in iter(lambda: frozen.read(1024 * 1024), b""):
+                                        digest.update(chunk)
+                                if (len(stamps) != 1 or stamps[0].key != "primary"
+                                        or stamps[0].source_snapshot_sha256 != digest.hexdigest()):
+                                    raise ValueError("World binding does not match this source snapshot")
+                        continue
                     if name not in expected:
                         if name in present:
                             actual = (await pg.execute(
                                 select(func.count()).select_from(table)
                             )).scalar_one()
-                            if actual and name == "platform_world_binding":
-                                # The single verified-world stamp is intentional
-                                # migration metadata, not an extra legacy player.
-                                rows = (await pg.execute(select(
-                                    table.c.key, table.c.source_snapshot_sha256
-                                ))).all()
-                                digest = hashlib.sha256()
-                                with open(source, "rb") as frozen:
-                                    for chunk in iter(lambda: frozen.read(1024 * 1024), b""):
-                                        digest.update(chunk)
-                                if (len(rows) != 1 or rows[0].key != "primary"
-                                        or rows[0].source_snapshot_sha256 != digest.hexdigest()):
-                                    raise ValueError("World binding does not match this source snapshot")
-                            elif actual:
+                            if actual:
                                 raise ValueError("Extra destination records in " + name)
                         continue
                     quoted = '"' + name.replace('"', '""') + '"'

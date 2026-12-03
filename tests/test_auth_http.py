@@ -19,7 +19,7 @@ from database.models import user, base, army, market, battle, group, platform_id
 from services import auth_api
 from services.chat_onboarding import (
     create_from_chat, issue_link_from_chat, stage_link_from_chat,
-    confirm_staged_link_from_chat, entry_state,
+    confirm_staged_link_from_chat, approve_link_from_source, entry_state,
 )
 from services.platform_accounts import AccountConflict
 
@@ -84,8 +84,11 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db, db.begin():
             code, target = await issue_link_from_chat(db, from_platform, from_id)
             self.assertEqual(target, to_platform)
-            await stage_link_from_chat(db, code, to_platform, to_id)
-            return await confirm_staged_link_from_chat(db, to_platform, to_id)
+            staged = await stage_link_from_chat(db, code, to_platform, to_id)
+            waiting = await confirm_staged_link_from_chat(db, to_platform, to_id, staged.request_ref)
+            self.assertEqual(waiting.status, "awaiting_owner")
+            self.assertEqual((await entry_state(db, to_platform, to_id)).status, "new")
+            return await approve_link_from_source(db, from_platform, from_id, to_id, staged.request_ref)
 
     async def login(self, platform, uid):
         if platform == "telegram":
@@ -134,8 +137,12 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         status, second = await self.login("vk", 2001)
         self.assertEqual(status, 200)
         self.assertEqual(first["account_id"], second["account_id"])
-        self.assertEqual((await self.profile(first["token"])),
-                         (await self.profile(second["token"])))
+        status1, p1 = await self.profile(first["token"])
+        status2, p2 = await self.profile(second["token"])
+        self.assertEqual((status1, status2), (200, 200))
+        self.assertEqual(p1["account_id"], p2["account_id"])
+        self.assertEqual((p1["name"], p1["gold"], p1["army"], p1["base"]),
+                         (p2["name"], p2["gold"], p2["army"], p2["base"]))
 
     async def test_vk_to_telegram_shared_character(self):
         chat = await self.create("vk", 2002)
@@ -146,8 +153,12 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         status, second = await self.login("telegram", 1002)
         self.assertEqual(status, 200)
         self.assertEqual(first["account_id"], second["account_id"])
-        self.assertEqual((await self.profile(first["token"])),
-                         (await self.profile(second["token"])))
+        status1, p1 = await self.profile(first["token"])
+        status2, p2 = await self.profile(second["token"])
+        self.assertEqual((status1, status2), (200, 200))
+        self.assertEqual(p1["account_id"], p2["account_id"])
+        self.assertEqual((p1["name"], p1["gold"], p1["army"], p1["base"]),
+                         (p2["name"], p2["gold"], p2["army"], p2["base"]))
 
     async def test_invalid_signatures_and_expired_or_reused_codes(self):
         status, _ = await self.post("/api/auth/telegram", {"initData": "fake"})
@@ -156,8 +167,10 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db, db.begin():
             code, target = await issue_link_from_chat(db, "vk", 2010)
             self.assertEqual(target, "telegram")
-            await stage_link_from_chat(db, code, "telegram", 1010)
-            await confirm_staged_link_from_chat(db, "telegram", 1010)
+            staged = await stage_link_from_chat(db, code, "telegram", 1010)
+            await confirm_staged_link_from_chat(db, "telegram", 1010, staged.request_ref)
+            self.assertEqual((await entry_state(db, "telegram", 1010)).status, "new")
+            await approve_link_from_source(db, "vk", 2010, 1010, staged.request_ref)
             with self.assertRaises(ValueError):
                 await stage_link_from_chat(db, code, "telegram", 1011)
         # A session cannot be claimed using an unsigned numeric user ID.

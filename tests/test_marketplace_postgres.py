@@ -80,6 +80,34 @@ class PostgreSQLMarketplaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse((await db.get(market.MarketItem, listing_id)).is_active)
             self.assertEqual((await db.execute(select(market.MarketEscrow))).scalars().all(), [])
 
+    async def test_insufficient_funds_keeps_listing_and_escrow(self):
+        listing_id = await self._offer()
+        async with self.sessions() as db:
+            buyer = await db.get(user.User, 102)
+            buyer.gold_coins = 0
+            await db.commit()
+        async with self.sessions() as db:
+            buyer = await db.get(user.User, 102)
+            ok, message = await buy_market_item(db, buyer, listing_id)
+            self.assertFalse(ok, message)
+        async with self.sessions() as db:
+            listing = await db.get(market.MarketItem, listing_id)
+            escrow = await db.get(market.MarketEscrow, listing_id)
+            self.assertTrue(listing.is_active)
+            self.assertIsNotNone(escrow)
+            self.assertEqual((await db.get(market.OwnedItem, escrow.item_id)).owner_id, 101)
+            self.assertEqual((await db.get(user.User, 101)).gold_coins, 100)
+
+    async def test_seller_cannot_buy_own_listing(self):
+        listing_id = await self._offer()
+        async with self.sessions() as db:
+            seller = await db.get(user.User, 101)
+            ok, message = await buy_market_item(db, seller, listing_id)
+            self.assertFalse(ok, message)
+        async with self.sessions() as db:
+            self.assertTrue((await db.get(market.MarketItem, listing_id)).is_active)
+            self.assertIsNotNone(await db.get(market.MarketEscrow, listing_id))
+
     async def test_cancel_racing_buy_preserves_one_item(self):
         listing_id = await self._offer()
 

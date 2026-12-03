@@ -180,6 +180,18 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 409)
         self.assertEqual(result["error"], "chat_link_required")
 
+    async def test_mini_app_cannot_confirm_telegram_link_directly(self):
+        await self.create("vk", 2002)
+        async with self.sessions() as db, db.begin():
+            token, _ = await issue_link_from_chat(db, "vk", 2002)
+        status, result = await self.post("/api/auth/link/telegram", {
+            "initData": telegram_launch(1002), "link_token": token
+        })
+        self.assertEqual(status, 409)
+        self.assertEqual(result["error"], "chat_link_required")
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "telegram", 1002)).status, "new")
+
     async def test_unsigned_status_cannot_enumerate_identity(self):
         for platform, body in (
             ("telegram", {"platform": "telegram", "initData": "unverified"}),

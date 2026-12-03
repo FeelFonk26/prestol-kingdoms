@@ -186,9 +186,9 @@ async def onboarding_callback(call: CallbackQuery):
         elif action == "requests":
             async with AsyncSessionLocal() as db:
                 requests = await owner_requests(db, "telegram", uid)
-            buttons = [[InlineKeyboardButton(text=f"Разрешить VK {target}", callback_data=f"onb:allow:{target}:{ref}"), InlineKeyboardButton(text="Отклонить", callback_data=f"onb:deny:{target}:{ref}")] for target, ref in requests[:10]]
+            buttons = [[InlineKeyboardButton(text=f"✅ Разрешить №{index}", callback_data=f"onb:allow:{target}:{ref}"), InlineKeyboardButton(text=f"❌ Отклонить №{index}", callback_data=f"onb:deny:{target}:{ref}")] for index, (target, ref) in enumerate(requests[:10], start=1)]
             buttons.append([InlineKeyboardButton(text="Назад", callback_data="onb:menu")])
-            await _reply(call, "Запросы привязки" if requests else "Нет активных запросов.", InlineKeyboardMarkup(inline_keyboard=buttons))
+            await _reply(call, "🔗 <b>Подтверждение привязки ВКонтакте</b>\n\nРазрешай только свой запрос." if requests else "Нет активных запросов.", InlineKeyboardMarkup(inline_keyboard=buttons))
         elif action.startswith("deny:"):
             _, target, ref = action.split(":")
             async with AsyncSessionLocal() as db, db.begin():

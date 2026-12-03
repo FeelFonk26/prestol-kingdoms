@@ -19,6 +19,10 @@ from core.database import Base
 from database.models import army, base, battle, group, market, platform_identity, user
 from scripts.sqlite_to_postgres_pilot import inspect_source, connect_readonly, copy_snapshot, archive_table
 from scripts.verify_postgres_copy import verify_copy
+from scripts.stamp_verified_world import stamp_verified_world, file_sha256
+from services.deployment_checks import validate_world_connection
+from database.models.platform_identity import SharedWorldBinding
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 
 class SQLitePilotFixture:
@@ -149,6 +153,44 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
             await pg.dispose()
         with self.assertRaisesRegex(ValueError, "Record count mismatch in group_settings"):
             await verify_copy(self.path, self.target_url)
+
+
+    async def test_world_stamp_only_after_full_verification_and_guards_both_services(self):
+        counts = inspect_source(self.path)
+        await copy_snapshot(self.path, self.target_url, counts)
+        world_id = await stamp_verified_world(self.path, self.target_url)
+        from uuid import UUID
+        self.assertEqual(str(UUID(world_id)), world_id)
+        engine = create_async_engine(self.target_url)
+        try:
+            sessions = async_sessionmaker(engine, expire_on_commit=False)
+            self.assertEqual(await validate_world_connection(sessions, world_id), world_id)
+            with self.assertRaisesRegex(RuntimeError, "does NOT match"):
+                await validate_world_connection(sessions, str(uuid4()))
+            async with engine.connect() as con:
+                stamp = (await con.execute(select(SharedWorldBinding))).scalar_one()
+                self.assertEqual(stamp.source_snapshot_sha256, file_sha256(self.path))
+        finally:
+            await engine.dispose()
+        with self.assertRaisesRegex(ValueError, "Extra destination records"):
+            await stamp_verified_world(self.path, self.target_url)
+
+    async def test_world_stamp_never_stamps_tampered_copy(self):
+        counts = inspect_source(self.path)
+        await copy_snapshot(self.path, self.target_url, counts)
+        engine = create_async_engine(self.target_url)
+        try:
+            async with engine.begin() as con:
+                await con.execute(text("UPDATE users SET gold_coins=200 WHERE telegram_id=40123"))
+            with self.assertRaisesRegex(ValueError, "Data mismatch"):
+                await stamp_verified_world(self.path, self.target_url)
+            async with engine.connect() as con:
+                count = (await con.execute(
+                    text("SELECT COUNT(*) FROM platform_world_binding")
+                )).scalar_one()
+                self.assertEqual(count, 0)
+        finally:
+            await engine.dispose()
 
     async def test_real_postgres_copy_and_refuse_overwrite(self):
         counts = inspect_source(self.path)

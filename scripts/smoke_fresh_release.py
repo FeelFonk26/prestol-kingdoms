@@ -31,6 +31,14 @@ STATIC_ROUTES = (
     "/pilot/components/raids-ru.html",
     "/pilot/components/rewards-ru.html",
 )
+# A 200 response can still be a stale pre-market integration page.
+# Insist on concrete release markers, not just "some HTML/JS was returned".
+REQUIRED_RELEASE_MARKERS = {
+    "/pilot/game": (b'data-tab="tab-market"', b'data-tab="tab-raids"'),
+    "/pilot/shared-game.js": (b'function refreshMarket(', b'market_buy'),
+    "/pilot/platform-auth.js": (b'market: () => request(',),
+    "/pilot/components/market-ru.html": (b'id="btn-market-sell"',),
+}
 RESTRICTED_ROUTES = (
     "/api/auth/me",
     "/api/player/profile",
@@ -73,8 +81,11 @@ async def smoke_http(origin: str, *, public: bool = False) -> int:
                              "/pilot/platform-auth.js", "/pilot/shared-game.js") and
                         response.headers.get("Cache-Control", "") != "no-store"):
                     raise RuntimeError("BLOCKED: Mini App executable asset cached unexpectedly: " + path)
-                if not await response.read():
+                content = await response.read()
+                if not content:
                     raise RuntimeError("BLOCKED: shared Mini App asset empty: " + path)
+                if any(marker not in content for marker in REQUIRED_RELEASE_MARKERS.get(path, ())):
+                    raise RuntimeError("BLOCKED: stale shared Mini App release: " + path)
                 checked += 1
         for path in RESTRICTED_ROUTES:
             async with http.get(origin + path, allow_redirects=False) as response:

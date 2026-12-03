@@ -94,3 +94,87 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
                         await execute_action(db, self.account, {
                             "request_id": str(uuid4()), "action": "buy_vip",
                             "plan_key": plan})
+
+    async def test_raid_is_atomic_and_replayed_once(self):
+        from sqlalchemy import select, func
+        from database.models.battle import BattleLog
+        async with self.sessions() as db, db.begin():
+            db.add(user.User(telegram_id=-456, full_name="Защитник", gold_coins=2000,
+                army=army.UserArmy(), base=base.UserBase()))
+            await db.flush()
+            defender = (await resolve_account(db, "vk", 456)).id
+        body = {"request_id": str(uuid4()), "action": "raid",
+                "target_account_id": defender}
+        async with self.sessions() as db, db.begin():
+            first = await execute_action(db, self.account, body)
+            self.assertTrue(first["ok"])
+            self.assertFalse(first["victory"])  # Starting fortress defeats a 15-troop attacker.
+            self.assertEqual(first["raid_horns"], 2)
+            self.assertEqual(first["defender_account_id"], defender)
+            self.assertEqual(first["gold"], 950)
+        async with self.sessions() as db, db.begin():
+            replay = await execute_action(db, self.account, body)
+            self.assertEqual(replay, first)
+            self.assertEqual((await db.get(user.User, 123)).gold_coins, 950)
+            self.assertEqual((await db.get(user.User, -456)).gold_coins, 2050)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(BattleLog)
+            )).scalar_one(), 1)
+
+    async def test_raid_blocks_self_and_changed_replay_target(self):
+        async with self.sessions() as db, db.begin():
+            db.add(user.User(telegram_id=778, full_name="Цель",
+                army=army.UserArmy(), base=base.UserBase()))
+            await db.flush()
+            target = (await resolve_account(db, "telegram", 778)).id
+        key = str(uuid4())
+        async with self.sessions() as db, db.begin():
+            for other in (self.account, "not-an-uuid", str(uuid4())):
+                with self.assertRaises(ValueError):
+                    await execute_action(db, self.account,
+                        {"request_id": str(uuid4()), "action": "raid",
+                         "target_account_id": other})
+            first = await execute_action(db, self.account,
+                {"request_id": key, "action": "raid", "target_account_id": target})
+            self.assertTrue(first["ok"])
+            with self.assertRaisesRegex(ValueError, "Request ID conflict"):
+                await execute_action(db, self.account,
+                    {"request_id": key, "action": "raid",
+                     "target_account_id": self.account})
+
+    async def test_shielded_defender_gets_no_loot_or_battle_log(self):
+        from datetime import timedelta, datetime
+        from sqlalchemy import select, func
+        from database.models.battle import BattleLog
+        async with self.sessions() as db, db.begin():
+            db.add(user.User(telegram_id=778, full_name="Мирная крепость",
+                army=army.UserArmy(),
+                base=base.UserBase(shield_until=datetime.utcnow()+timedelta(hours=1))))
+            await db.flush()
+            target = (await resolve_account(db, "telegram", 778)).id
+        async with self.sessions() as db, db.begin():
+            result = await execute_action(db, self.account,
+                {"request_id": str(uuid4()), "action": "raid",
+                 "target_account_id": target})
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["raid_horns"], 3)
+            self.assertEqual(result["gold"], 1000)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(BattleLog)
+            )).scalar_one(), 0)
+
+    async def test_horn_recharge_spends_once_and_replay_is_safe(self):
+        async with self.sessions() as db, db.begin():
+            hero = await db.get(user.User, 123)
+            hero.raid_horns = 2
+        body = {"request_id": str(uuid4()), "action": "recharge_horn"}
+        async with self.sessions() as db, db.begin():
+            result = await execute_action(db, self.account, body)
+            self.assertTrue(result["ok"])
+            self.assertEqual((result["diamonds"], result["raid_horns"]), (22, 3))
+        async with self.sessions() as db, db.begin():
+            self.assertEqual(await execute_action(db, self.account, body), result)
+            again = await execute_action(db, self.account,
+                {"request_id": str(uuid4()), "action": "recharge_horn"})
+            self.assertFalse(again["ok"])
+            self.assertEqual((again["diamonds"], again["raid_horns"]), (22, 3))

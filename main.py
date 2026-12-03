@@ -45,6 +45,15 @@ async def start_render_health_server() -> None:
         logger.warning(f"Could not bind to Render PORT: {e}")
 
 async def set_default_commands(bot: Bot) -> None:
+    if settings.ENABLE_PLATFORM_AUTH:
+        await bot.set_my_commands([
+            BotCommand(command="start", description="👑 Открыть ПРЕСТОЛ"),
+            BotCommand(command="help", description="📜 Как играть"),
+            BotCommand(command="profile", description="👤 Мой персонаж"),
+            BotCommand(command="base", description="🏰 Крепость"),
+            BotCommand(command="army", description="⚔️ Армия"),
+        ])
+        return
     commands = [
         BotCommand(command="start", description="🏰 Open Main Dashboard"),
         BotCommand(command="profile", description="👤 View Empire Profile & Treasury"),

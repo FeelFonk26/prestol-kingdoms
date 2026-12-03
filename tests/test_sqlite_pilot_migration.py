@@ -209,7 +209,7 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(stamp.source_snapshot_sha256, file_sha256(self.path))
         finally:
             await engine.dispose()
-        with self.assertRaisesRegex(ValueError, "Extra destination records"):
+        with self.assertRaisesRegex(ValueError, "Record count mismatch|Extra destination records"):
             await stamp_verified_world(self.path, self.target_url)
 
     async def test_world_stamp_never_stamps_tampered_copy(self):

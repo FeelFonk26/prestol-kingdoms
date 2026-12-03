@@ -9,10 +9,15 @@
 <div class="app-container" id="app-container" style="display:flex">
 <header class="top-header"><div class="user-meta"><span id="user-name">ПРЕСТОЛ</span><span id="empire-rank"></span></div>
 <div class="currency-group"><span class="currency-chip gold-chip">🪙 <span id="gold-val">—</span></span><span class="currency-chip diamond-chip">💎 <span id="diamond-val">—</span></span></div></header>
-<section style="padding:16px"><label for="link">Код привязки (необязательно)</label>
-<input id="link" autocomplete="off"><button class="btn btn-gold" id="login">Войти</button>
-<button class="btn btn-secondary" id="create" disabled>Привязать аккаунт</button>
-<p id="status" role="status" style="overflow-wrap:anywhere">Интеграционная версия: крепость и армия.</p></section>
+<section style="padding:16px">
+<label for="link" id="link-label">Код привязки с другой платформы (необязательно)</label>
+<input id="link" autocomplete="off" placeholder="Вставь код, если уже есть персонаж">
+<button class="btn btn-gold" id="login">Войти</button>
+<button class="btn btn-secondary" id="create" disabled>🔗 Привязать Telegram / ВК</button>
+<output id="link-code" hidden style="display:block;overflow-wrap:anywhere;user-select:all;white-space:normal"></output>
+<button id="copy-link" class="btn btn-secondary" hidden>📋 Скопировать код</button>
+<p id="status" role="status" aria-live="polite" style="overflow-wrap:anywhere">Проверяем вход…</p>
+</section>
 <main id="main-content" class="main-content" hidden></main>
 <nav class="bottom-nav"><button class="nav-btn active" data-tab="tab-base">🏰 Крепость</button><button class="nav-btn" data-tab="tab-army">⚔️ Казармы</button></nav>
 </div></body></html>

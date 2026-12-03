@@ -178,10 +178,14 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
                 headers={"Authorization": "Bearer " + token})
             self.assertEqual(resp.status, 200)
             data = await resp.json()
-            self.assertIn(other.account_id, [row["account_id"]
-                          for row in data["opponents"]])
             self.assertNotIn(tg["account_id"], [row["account_id"]
                              for row in data["opponents"]])
+            exact = await self.client.get("/api/player/opponents?target_account_id="
+                    + other.account_id,
+                    headers={"Authorization": "Bearer " + token})
+            self.assertEqual(exact.status, 200)
+            self.assertEqual([row["account_id"] for row in
+                             (await exact.json())["opponents"]], [other.account_id])
         action = {"request_id": str(uuid4()), "action": "raid",
                   "target_account_id": other.account_id}
         status, battle = await self.call("/api/player/action", action, tg["token"])

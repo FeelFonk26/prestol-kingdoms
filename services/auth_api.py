@@ -140,25 +140,15 @@ async def create_link(request):
 
 
 async def link_telegram(request):
-    try:
-        body = await request.json()
-        if not isinstance(body, dict) or not isinstance(body.get("initData"), str):
-            raise ValueError("Invalid request")
-        uid, signature, expiry = verify_telegram_launch(body["initData"], settings.BOT_TOKEN)
-        async with AsyncSessionLocal() as db, db.begin():
-            await claim_verified_auth(db, "telegram", signature,
-                datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
-            account_id = await consume_link(db, body.get("link_token"), "telegram", uid)
-            await ensure_character(db, await db.get(PlayerAccount, account_id), "telegram", uid)
-            token = await issue_session(db, "telegram", uid)
-    except AccountConflict:
-        return web.json_response({"error": "account_conflict"}, status=409,
-                                 headers={"Cache-Control": "no-store"})
-    except (ValueError, IntegrityError):
-        return web.json_response({"error": "link_failed"}, status=400)
-    return web.json_response({"token": token, "account_id": account_id},
-                             headers={"Cache-Control": "no-store"})
+    """Do not let a Mini App bypass private-chat confirmation for linking.
 
+    A valid one-time code still requires its destination platform's real bot
+    update and explicit confirmation through services.chat_onboarding.
+    """
+    return web.json_response(
+        {"error": "chat_link_required"}, status=409,
+        headers={"Cache-Control": "no-store"}
+    )
 
 async def vk_login(request):
     secret = settings.VK_APP_SECRET

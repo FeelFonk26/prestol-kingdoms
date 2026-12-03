@@ -143,3 +143,16 @@ assert.match(sharedHTML,/id="character-name"/);
 assert.match(sharedHTML,/id="registration-confirm"/);
 assert.match(sharedJS,/PrestolAuth.registerPreview/);
 assert.match(sharedJS,/PrestolAuth.registerConfirm/);
+const rewards = fs.readFileSync(path.join(__dirname, '../webapp/components/rewards-ru.html'), 'utf8');
+assert.match(sharedHTML,/data-tab="tab-rewards"/);
+assert.match(sharedJS,/'rewards'\].map/);
+assert.match(sharedJS,/PrestolAuth.action/);
+assert.match(sharedJS,/act\('claim_daily'\)/);
+assert.match(sharedJS,/act\('buy_vip',\{plan_key:plan\}\)/);
+assert.match(sharedJS,/p.daily_claimed_at/);
+assert.match(sharedJS,/p.membership_expires_at/);
+assert.match(rewards,/id="btn-daily"/);
+assert.match(rewards,/id="btn-vip-2d"/);
+assert.match(rewards,/id="btn-vip-7d"/);
+assert.match(rewards,/id="btn-vip-28d"/);
+

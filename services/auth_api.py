@@ -19,6 +19,7 @@ from database.crud.user_crud import get_user
 from services.game_sessions import issue_session, authenticate_session, revoke_session
 from services.chat_onboarding import propose_registration, confirm_registration, cancel_registration
 from services.battle_engine import peek_raid_horns
+from services.game_rankings import top_characters
 
 
 def bearer(request):
@@ -340,6 +341,23 @@ async def player_profile(request):
         return web.json_response({"error": "unauthorized"}, status=401)
 
 
+async def public_leaderboard(request):
+    """Read-only canonical character rankings, never platform or internal IDs."""
+    mode = request.query.get("mode", "gold")
+    if mode not in ("gold", "army", "castle"):
+        return web.json_response({"error": "invalid_leaderboard"}, status=400,
+                                 headers={"Cache-Control": "no-store"})
+    try:
+        async with AsyncSessionLocal() as db:
+            await authenticate_session(db, bearer(request))
+            rows = await top_characters(db, mode)
+        return web.json_response({"mode": mode, "players": rows},
+                                 headers={"Cache-Control": "no-store"})
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+
+
 async def raid_opponents(request):
     """Show public targets by opaque game account ID, never internal TG/VK IDs."""
     try:
@@ -431,6 +449,7 @@ def register_auth_routes(app):
     app.router.add_get("/api/player/profile", player_profile)
     app.router.add_get("/api/player/opponents", raid_opponents)
     app.router.add_get("/api/player/battles", raid_history)
+    app.router.add_get("/api/player/leaderboard", public_leaderboard)
     app.router.add_post("/api/auth/status", account_status)
     app.router.add_post("/api/auth/register/preview", registration_preview)
     app.router.add_post("/api/auth/register/confirm", registration_confirm)

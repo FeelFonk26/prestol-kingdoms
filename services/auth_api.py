@@ -320,6 +320,8 @@ async def player_profile(request):
                 "gold": player.gold_coins,
                 "diamonds": player.diamonds,
                 "is_vip": player.is_vip,
+                "daily_claimed_at": player.daily_claimed_at.isoformat() + "Z" if player.daily_claimed_at else None,
+                "membership_expires_at": player.membership_expires_at.isoformat() + "Z" if player.membership_expires_at else None,
                 "army": {k: getattr(player.army, k) for k in ("infantry_count", "archer_count", "siege_count", "barracks_level")},
                 "base": {k: getattr(player.base, k) for k in ("hq_level", "wall_level", "wall_hp", "max_wall_hp", "defense_turret_level", "defense_power", "collector_level")},
                 "last_collected_at": player.base.last_collected_at.isoformat() + "Z" if player.base.last_collected_at else None,

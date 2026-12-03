@@ -36,7 +36,7 @@ async def start_render_health_server() -> web.AppRunner | None:
 
         runner = web.AppRunner(app)
         await runner.setup()
-        site = web.TCPSite(runner, "0.0.0.0", port)
+        site = web.TCPSite(runner, settings.API_BIND_HOST if settings.ENABLE_PLATFORM_AUTH else "0.0.0.0", port)
         await site.start()
         logger.info(f"Prestol API listening on port {port}")
         return runner

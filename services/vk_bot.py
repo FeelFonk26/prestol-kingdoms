@@ -7,6 +7,7 @@ import aiohttp
 import re
 from uuid import uuid5, NAMESPACE_URL
 from services.gameplay_actions import execute_action
+from services.game_rankings import top_characters
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 from database.models.platform_identity import PlatformIdentity
@@ -54,6 +55,10 @@ VK_PROFILE = "👤 Профиль"
 VK_DAILY = "🎁 Ежедневная награда"
 VK_VIP = "👑 VIP"
 VK_RECHARGE = "📯 Восстановить рог"
+VK_TOP = "🏆 Рейтинг"
+VK_TOP_GOLD = "🪙 Богатейшие"
+VK_TOP_ARMY = "⚔️ Сильнейшие"
+VK_TOP_CASTLE = "🏰 Крепости"
 VK_CONFIRM = "✅ Подтвердить привязку"
 VK_CANCEL = "❌ Отмена"
 VK_MENU = "↩️ В меню"
@@ -88,7 +93,7 @@ def _menu(state):
                 _url_button("🎮 Продолжить игру", f"https://vk.com/app{settings.VK_APP_ID}"),
                 [_text_button(VK_PROFILE), _text_button(VK_LINK_TG)],
                 [_text_button(VK_DAILY), _text_button(VK_VIP)],
-                _text_button(VK_RECHARGE),
+                [_text_button(VK_RECHARGE), _text_button(VK_TOP)],
                 _text_button("Запросы привязки"),
             )
         )
@@ -283,6 +288,30 @@ async def handle_platform_message(http, message, uid, content):
                 _text_button("✅ 2 дня · 100 💎", payload={"game_action":"buy_vip","plan_key":"2d"}),
                 _text_button("✅ 7 дней · 300 💎", payload={"game_action":"buy_vip","plan_key":"7d"}),
                 _text_button("✅ 28 дней · 1000 💎", payload={"game_action":"buy_vip","plan_key":"28d"}),
+                _text_button(VK_MENU),
+            )
+        elif words == VK_TOP:
+            body = "🏆 Рейтинг королевств\n\nВыбери, что сравниваем:"
+            keyboard = _keyboard(
+                [_text_button(VK_TOP_GOLD), _text_button(VK_TOP_ARMY)],
+                _text_button(VK_TOP_CASTLE),
+                _text_button(VK_MENU),
+            )
+        elif words in (VK_TOP_GOLD, VK_TOP_ARMY, VK_TOP_CASTLE):
+            mode = {VK_TOP_GOLD: "gold", VK_TOP_ARMY: "army", VK_TOP_CASTLE: "castle"}[words]
+            async with AsyncSessionLocal() as db:
+                state = await entry_state(db, "vk", uid)
+                if state.status != "ready":
+                    raise ValueError("Сначала создай или восстанови персонажа")
+                ratings = await top_characters(db, mode, limit=10)
+            heading = {"gold": "🪙 Богатейшие", "army": "⚔️ Сильнейшие",
+                       "castle": "🏰 Крепости"}[mode]
+            body = heading + "\n\n" + ("\n".join(
+                f"{item['rank']}. {item['name']} — {item['score']:,}"
+                for item in ratings) if ratings else "В рейтинге пока никого нет")
+            keyboard = _keyboard(
+                [_text_button(VK_TOP_GOLD), _text_button(VK_TOP_ARMY)],
+                _text_button(VK_TOP_CASTLE),
                 _text_button(VK_MENU),
             )
         elif words == VK_RECHARGE:

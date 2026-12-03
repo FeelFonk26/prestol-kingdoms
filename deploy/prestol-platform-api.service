@@ -1,0 +1,24 @@
+# Install as /etc/systemd/system/prestol-platform-api.service
+# This is a new, independent unit: DO NOT replace prestol.service or prestol-api.service.
+[Unit]
+Description=Prestol - VK/TG Pilot Mini App API (no bot polling)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=prestol
+Group=prestol
+WorkingDirectory=/opt/prestol-platform-pilot
+EnvironmentFile=/etc/prestol/pilot.env
+ExecStart=/opt/prestol-platform-pilot/.venv/bin/python main.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+# The API is bound to 127.0.0.1:8099 via pilot.env.
+# Secrets are loaded from root-managed /etc/prestol/pilot.env and never committed.
+
+[Install]
+WantedBy=multi-user.target

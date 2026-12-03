@@ -13,6 +13,10 @@ from database.models.platform_identity import PlayerAccount, PlatformIdentity, L
 from database.models.user import User
 
 
+class AccountConflict(ValueError):
+    """Both platforms already own different characters; never merge silently."""
+
+
 def now_utc():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -73,7 +77,7 @@ async def consume_link(session: AsyncSession, token: str, platform: str, externa
         raise ValueError("Invalid or expired link")
     existing = await session.get(PlatformIdentity, (platform, external_id))
     if existing and existing.account_id != challenge.account_id:
-        raise ValueError("Existing accounts require manual conflict resolution")
+        raise AccountConflict("Existing accounts require manual conflict resolution")
     account = await session.get(PlayerAccount, challenge.account_id)
     target = (await session.execute(select(PlatformIdentity).where(
         PlatformIdentity.account_id == account.id,
@@ -83,7 +87,7 @@ async def consume_link(session: AsyncSession, token: str, platform: str, externa
         raise ValueError("Target platform already linked")
     if platform == "telegram" and await session.get(User, external_id):
         if account.legacy_telegram_id not in (None, external_id):
-            raise ValueError("Existing character conflict")
+            raise AccountConflict("Existing character conflict")
         account.legacy_telegram_id = external_id
     result = await session.execute(update(LinkChallenge).where(
         LinkChallenge.token_hash == key, LinkChallenge.consumed_at.is_(None),

@@ -53,3 +53,18 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
             await cmd_help(event)
         answer.assert_awaited_once()
         self.assertIn("ПРЕСТОЛ", answer.await_args.args[0])
+
+    async def test_disabled_platform_mode_uses_existing_legacy_user_path(self):
+        event = message("/start")
+        callback = AsyncMock(return_value="handled")
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", False), \
+             patch.object(auth_check, "AsyncSessionLocal") as sessions, \
+             patch.object(auth_check, "get_or_create_user", new_callable=AsyncMock) as legacy, \
+             patch.object(auth_check, "resolve_account", new_callable=AsyncMock) as shared:
+            legacy.return_value = object()
+            result = await auth_check.AuthAndDatabaseMiddleware()(callback, event, {})
+            self.assertEqual(result, "handled")
+            self.assertEqual(legacy.await_count, 1)
+            self.assertEqual(legacy.await_args.kwargs["telegram_id"], 123)
+            shared.assert_not_awaited()
+            sessions.assert_called_once()

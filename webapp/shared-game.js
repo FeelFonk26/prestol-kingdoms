@@ -304,6 +304,22 @@ document.addEventListener('DOMContentLoaded',()=>{
     }catch(e){notice(e.message);}
     finally{busy=false;}
   };
+  // Existing signed platform identities resume automatically. First-time
+  // visitors choose whether to create a character or enter a linking code.
+  (async () => {
+    try {
+      const identity = await PrestolAuth.status();
+      if (identity.recognized) {
+        notice('Возвращаемся в твоё королевство…');
+        el('login').click();
+      } else {
+        el('login').textContent = 'Создать персонажа / привязать';
+        notice('Первый вход. Создай персонажа или сначала введи код привязки с другой платформы, чтобы сохранить общий прогресс.');
+      }
+    } catch (error) {
+      notice(error.message);
+    }
+  })();
   el('create').onclick=async()=>{try{const r=await PrestolAuth.createLink();notice('Код для '+r.target_platform+': '+r.link_token);}catch(e){notice(e.message);}};
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
     document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab));

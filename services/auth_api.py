@@ -17,6 +17,7 @@ from sqlalchemy.orm import aliased
 from database.crud.user_crud import get_user
 from services.game_sessions import issue_session, authenticate_session, revoke_session
 from services.chat_onboarding import propose_registration, confirm_registration, cancel_registration
+from services.battle_engine import peek_raid_horns
 
 
 def bearer(request):
@@ -315,6 +316,7 @@ async def player_profile(request):
                                          headers={"Cache-Control": "no-store"})
             identities = (await db.execute(select(PlatformIdentity).where(PlatformIdentity.account_id == account.id))).scalars().all()
             connected = {identity.platform for identity in identities}
+            horns, next_horn_seconds = peek_raid_horns(player)
             return web.json_response({
                 "account_id": account.id,
                 "platform": record.platform,
@@ -323,7 +325,8 @@ async def player_profile(request):
                 "gold": player.gold_coins,
                 "diamonds": player.diamonds,
                 "is_vip": player.is_vip,
-                "raid_horns": player.raid_horns,
+                "raid_horns": horns,
+                "next_horn_seconds": next_horn_seconds,
                 "last_horn_regen": player.last_horn_regen.isoformat() + "Z" if player.last_horn_regen else None,
                 "daily_claimed_at": player.daily_claimed_at.isoformat() + "Z" if player.daily_claimed_at else None,
                 "membership_expires_at": player.membership_expires_at.isoformat() + "Z" if player.membership_expires_at else None,

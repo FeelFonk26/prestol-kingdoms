@@ -144,7 +144,7 @@ async def buy_market_item(session: AsyncSession, buyer: User,
 
 
 async def cancel_market_listing(session: AsyncSession, seller: User,
-                                listing_id: int) -> tuple[bool, str]:
+                                listing_id: int, *, commit: bool = True) -> tuple[bool, str]:
     if not _postgres(session):
         return False, "Для безопасной торговли требуется PostgreSQL."
     if type(listing_id) is not int or listing_id <= 0:

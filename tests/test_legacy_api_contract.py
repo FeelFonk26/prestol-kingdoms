@@ -49,10 +49,10 @@ class LegacyContractAuditTests(unittest.TestCase):
 
     def test_generic_route_and_unresolved_dynamic_registration_reported(self):
         self.legacy.write_text(
-            'def mount(app):\\n'
-            '    app.router.add_route("PATCH", "/api/player/custom", patch_handler)\\n'
-            '    app.router.add_get(dynamic_path(), get_handler)\\n'
-            '    app.router.add_view("/api/admin", AdminView)\\n',
+            'def mount(app):\n'
+            '    app.router.add_route("PATCH", "/api/player/custom", patch_handler)\n'
+            '    app.router.add_get(dynamic_path(), get_handler)\n'
+            '    app.router.add_view("/api/admin", AdminView)\n',
             encoding="utf-8")
         report = audit_legacy_api(self.legacy, self.new, self.db)
         self.assertIn(("PATCH", "/api/player/custom"), report["legacy_routes"])

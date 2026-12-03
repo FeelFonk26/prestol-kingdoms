@@ -97,15 +97,15 @@ class SourceApprovalNotificationTests(unittest.IsolatedAsyncioTestCase):
         session = MagicMock()
         session.__aenter__ = AsyncMock(return_value=object())
         session.__aexit__ = AsyncMock(return_value=None)
-        with patch.object(settings, "VK_COMMUNITY_TOKEN", "test-token"), \\
-             patch("handlers.onboarding.aiohttp.ClientSession", return_value=session), \\
+        with patch.object(settings, "VK_COMMUNITY_TOKEN", "test-token"), \
+             patch("handlers.onboarding.aiohttp.ClientSession", return_value=session), \
              patch("handlers.onboarding.vk_call", new_callable=AsyncMock) as send:
             await notify_vk_owner(12345, 67890, "Мой Герой", "f" * 24)
         send.assert_awaited_once()
         payload = send.await_args.kwargs
         self.assertEqual(payload["peer_id"], 12345)
         self.assertIn("Мой Герой", payload["message"])
-        self.assertIn("\\n", payload["message"])
+        self.assertIn("\n", payload["message"])
         self.assertNotIn("67890", payload["message"])
         import json
         buttons = json.loads(payload["keyboard"])["buttons"]

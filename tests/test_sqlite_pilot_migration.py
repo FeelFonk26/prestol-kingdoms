@@ -20,6 +20,7 @@ from database.models import army, base, battle, group, market, platform_identity
 from scripts.sqlite_to_postgres_pilot import inspect_source, connect_readonly, copy_snapshot, archive_table
 from scripts.verify_postgres_copy import verify_copy
 from scripts.stamp_verified_world import stamp_verified_world, file_sha256
+from scripts.make_quiescent_snapshot import create_quiescent_snapshot, require_quiescent_services
 from services.deployment_checks import validate_world_connection
 from database.models.platform_identity import SharedWorldBinding
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -78,6 +79,42 @@ class MigrationSafetyTests(SQLitePilotFixture, unittest.TestCase):
         self.assertEqual(count["group_settings"], 1)
         self.assertEqual(count["prestol_api_actions"], 1)
         self.assertEqual(before, self.path.read_bytes())
+
+
+    def test_quiescent_backup_copies_every_game_row_and_legacy_api_archive(self):
+        import os
+        protected = Path(self.temp.name) / "protected-backups"
+        original = self.path.read_bytes()
+        snapshot = create_quiescent_snapshot(self.path, protected)
+        self.assertNotEqual(snapshot, self.path)
+        self.assertEqual(inspect_source(snapshot), inspect_source(self.path))
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(snapshot.stat().st_mode & 0o077, 0)
+        self.assertEqual(protected.stat().st_mode & 0o077, 0)
+
+    def test_quiescent_backup_rejects_group_readable_directory(self):
+        out = Path(self.temp.name) / "unsafe"
+        out.mkdir(mode=0o755)
+        out.chmod(0o755)
+        with self.assertRaisesRegex(PermissionError, "owner-only"):
+            create_quiescent_snapshot(self.path, out)
+
+    def test_quiescent_services_gate_requires_both_stopped(self):
+        from unittest.mock import patch, MagicMock
+        def result(text):
+            return MagicMock(stdout=text)
+        with patch("scripts.make_quiescent_snapshot.os.geteuid", return_value=0), \
+             patch("scripts.make_quiescent_snapshot.subprocess.run") as command:
+            command.side_effect = [
+                result("loaded"), result("inactive"),
+                result("loaded"), result("active"),
+            ]
+            with self.assertRaisesRegex(RuntimeError, "prestol-api.service"):
+                require_quiescent_services()
+            self.assertEqual(command.call_count, 4)
+        with patch("scripts.make_quiescent_snapshot.os.geteuid", return_value=99):
+            with self.assertRaisesRegex(RuntimeError, "root"):
+                require_quiescent_services()
 
     def test_unrecognized_tables_stop_copy_before_any_writes(self):
         with sqlite3.connect(self.path) as conn:

@@ -176,6 +176,7 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
             await db.flush()
             db.add(market.MarketEscrow(listing_id=listing.id, item_id=reserved))
 
+        markets = []
         for platform, uid in (("telegram", 1003), ("vk", 2003)):
             with self.subTest(platform=platform):
                 status, session = await self.login(platform, uid)
@@ -183,6 +184,19 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
                 status, profile = await self.profile(session["token"])
                 self.assertEqual(status, 200)
                 self.assertEqual(profile["inventory"], [{"type": "SHIELD", "available": 1, "reserved": 1}])
+                response = await self.client.get("/api/player/market",
+                    headers={"Authorization": "Bearer " + session["token"]})
+                self.assertEqual(response.status, 200)
+                market_view = await response.json()
+                self.assertEqual(market_view["inventory"], profile["inventory"])
+                self.assertEqual(len(market_view["listings"]), 1)
+                self.assertTrue(market_view["listings"][0]["mine"])
+                self.assertEqual(market_view["listings"][0]["type"], "SHIELD")
+                self.assertNotIn("seller_id", market_view["listings"][0])
+                markets.append(market_view)
+        self.assertEqual(markets[0], markets[1])
+        unauthorized = await self.client.get("/api/player/market")
+        self.assertEqual(unauthorized.status, 401)
 
     async def test_invalid_signatures_and_expired_or_reused_codes(self):
         status, _ = await self.post("/api/auth/telegram", {"initData": "fake"})

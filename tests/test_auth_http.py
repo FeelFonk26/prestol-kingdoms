@@ -111,3 +111,33 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         status, _ = await self.post("/api/auth/link/telegram", request)
         self.assertEqual(status, 400)
+
+    async def test_preexisting_characters_never_merge_without_consent(self):
+        # If both platforms registered independently, keep all progress.
+        status, telegram = await self.post("/api/auth/telegram",
+                                           {"initData": telegram_launch(3030)})
+        self.assertEqual(status, 200)
+        status, vk = await self.post("/api/auth/vk",
+                                     {"launch_params": vk_launch(4040)})
+        self.assertEqual(status, 200)
+        self.assertNotEqual(telegram["account_id"], vk["account_id"])
+        telegram_before = await self.profile(telegram["token"])
+        vk_before = await self.profile(vk["token"])
+        status, code = await self.post("/api/auth/link", {}, telegram["token"])
+        self.assertEqual(status, 200)
+        status, result = await self.post("/api/auth/vk", {
+            "launch_params": vk_launch(4040), "link_token": code["link_token"]})
+        self.assertEqual(status, 409)
+        self.assertEqual(result["error"], "account_conflict")
+        self.assertEqual(await self.profile(telegram["token"]), telegram_before)
+        self.assertEqual(await self.profile(vk["token"]), vk_before)
+
+        # The reverse linking direction must also fail safely.
+        status, reverse = await self.post("/api/auth/link", {}, vk["token"])
+        self.assertEqual(status, 200)
+        status, result = await self.post("/api/auth/link/telegram", {
+            "initData": telegram_launch(3030), "link_token": reverse["link_token"]})
+        self.assertEqual(status, 409)
+        self.assertEqual(result["error"], "account_conflict")
+        self.assertEqual(await self.profile(telegram["token"]), telegram_before)
+        self.assertEqual(await self.profile(vk["token"]), vk_before)

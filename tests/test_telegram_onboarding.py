@@ -36,11 +36,11 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_start_renders_web_app_button_without_existing_user(self):
         event = message("/start")
-        event.answer = AsyncMock()
-        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True):
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(Message, "answer", new_callable=AsyncMock) as answer:
             await cmd_start(event, None)
-        event.answer.assert_awaited_once()
-        arguments = event.answer.await_args
+        answer.assert_awaited_once()
+        arguments = answer.await_args
         self.assertIn("ПРЕСТОЛ", arguments.args[0])
         self.assertEqual(arguments.kwargs["parse_mode"], "HTML")
         button = arguments.kwargs["reply_markup"].inline_keyboard[0][0]
@@ -48,8 +48,8 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_help_requires_no_existing_character(self):
         event = message("/help")
-        event.answer = AsyncMock()
-        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True):
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(Message, "answer", new_callable=AsyncMock) as answer:
             await cmd_help(event)
-        event.answer.assert_awaited_once()
-        self.assertIn("ПРЕСТОЛ", event.answer.await_args.args[0])
+        answer.assert_awaited_once()
+        self.assertIn("ПРЕСТОЛ", answer.await_args.args[0])

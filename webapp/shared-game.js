@@ -10,6 +10,7 @@ let issuedLinkCode = null;
 let registrationRef = null;
 let existingChoice = false;
 let safeChatLink = false;
+let nextOpponentCursor = null;
 const el = id => document.getElementById(id);
 function notice(message) { el('status').textContent = message; }
 function renderUserProfile() {
@@ -284,14 +285,17 @@ function renderRaidStatus() {
   if (charge) charge.disabled = state.user.raidHorns >= 3 || state.user.diamonds < 3 || busy;
 }
 
-async function refreshRaids() {
+async function refreshRaids(cursor = null) {
   const targets = el('raid-targets');
   const history = el('raid-history');
   if (!targets || !history || !state) return;
   // Use textContent and native buttons: other users' names are untrusted data.
   const [opponents, battles] = await Promise.all([
-    PrestolAuth.opponents(), PrestolAuth.battleHistory()
+    PrestolAuth.opponents(cursor), PrestolAuth.battleHistory()
   ]);
+  nextOpponentCursor = opponents.next_after || null;
+  const nextButton = el("btn-more-opponents");
+  if(nextButton) nextButton.hidden = !nextOpponentCursor;
   targets.replaceChildren();
   for (const target of opponents.opponents) {
     const row = document.createElement('div');
@@ -454,6 +458,14 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(rechargeButton) rechargeButton.onclick = () => {
         if(window.confirm('Восстановить 1 боевой рог за 3 игровых алмаза?'))
           act('recharge_horn');
+      };
+      const moreButton = el('btn-more-opponents');
+      if(moreButton) moreButton.onclick = async () => {
+        if(!nextOpponentCursor || busy) return;
+        moreButton.disabled = true;
+        try { await refreshRaids(nextOpponentCursor); }
+        catch(e) { notice('Не удалось загрузить следующую страницу рейдов.'); }
+        finally { moreButton.disabled = false; }
       };
       const reloadButton = el('btn-reload-opponents');
       if(reloadButton) reloadButton.onclick = async () => {

@@ -30,18 +30,7 @@ async def cmd_start(message: Message, current_user: User):
     is_private = (message.chat.type == "private")
     args = message.text.split()[1] if len(message.text.split()) > 1 else ""
 
-    # Check if user arrived via flood verification link or is currently flood blocked
-    if is_private and (args == "verify" or is_user_flood_blocked(current_user.telegram_id)):
-        await message.answer(
-            "🛡️ **ANTI-FLOOD SECURITY CLEARANCE**\n\n"
-            "Your account was flagged for rapid command execution in a group chat.\n\n"
-            "To prevent Telegram API rate limits and restore your command access, please tap the button below to verify yourself:",
-            reply_markup=flood_verify_dm_keyboard(),
-            parse_mode="Markdown"
-        )
-        return
-
-    if is_private and settings.ENABLE_PLATFORM_AUTH:
+    if is_private and settings.ENABLE_PLATFORM_AUTH and args != "verify":
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
                 text="👑 Открыть ПРЕСТОЛ",
@@ -55,6 +44,17 @@ async def cmd_start(message: Message, current_user: User):
             "Нажми кнопку, чтобы открыть игру:",
             reply_markup=keyboard,
             parse_mode="HTML",
+        )
+        return
+
+    # Check if user arrived via flood verification link or is currently flood blocked
+    if is_private and (args == "verify" or is_user_flood_blocked(message.from_user.id)):
+        await message.answer(
+            "🛡️ **ANTI-FLOOD SECURITY CLEARANCE**\n\n"
+            "Your account was flagged for rapid command execution in a group chat.\n\n"
+            "To prevent Telegram API rate limits and restore your command access, please tap the button below to verify yourself:",
+            reply_markup=flood_verify_dm_keyboard(),
+            parse_mode="Markdown"
         )
         return
 

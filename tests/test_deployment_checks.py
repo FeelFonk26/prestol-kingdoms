@@ -16,6 +16,21 @@ class DeploymentCheckTests(unittest.TestCase):
     def test_valid(self):
         self.assertIsNone(validate_deployment(config()))
 
+    def test_bot_only_role_can_share_world_without_http_listener(self):
+        self.assertIsNone(validate_deployment(config(
+            BOT_ONLY=True, API_ONLY=False, PORT=0,
+            ENVIRONMENT="production",
+            EXPECTED_WORLD_ID="20e6f29c-98c9-488c-af1a-851c0dcddaa4",
+            MINI_APP_URL="https://prestolkingdoms.duckdns.org/pilot/game",
+        )))
+        for changed in (
+            dict(BOT_ONLY=True, API_ONLY=False, PORT=8099),
+            dict(BOT_ONLY=True, API_ONLY=True, PORT=0),
+            dict(BOT_ONLY=False, API_ONLY=True, PORT=0),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(RuntimeError):
+                validate_deployment(config(**changed))
+
     def test_api_only_staging_uses_pilot_path_without_vk_bot_token(self):
         self.assertIsNone(validate_deployment(config(API_ONLY=True, MINI_APP_URL="https://prestolkingdoms.duckdns.org/pilot/game", VK_COMMUNITY_TOKEN="", VK_GROUP_ID=0)))
 

@@ -17,6 +17,8 @@ from services.chat_onboarding import (
     stage_link_from_chat, confirm_staged_link_from_chat,
     cancel_staged_link_from_chat, approve_link_from_source,
     owner_requests, reject_owner_request, profile_from_chat,
+    begin_registration, waiting_for_registration_name, propose_registration,
+    confirm_registration, cancel_registration, normalize_character_name,
 )
 from services.platform_accounts import AccountConflict
 
@@ -287,3 +289,76 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((after_vk.gold, after_vk.troops, after_vk.castle_level),
                              (8725, 15, 1))
             self.assertTrue(after_vk.telegram_connected and after_vk.vk_connected)
+
+    async def test_named_registration_explicitly_requires_two_actions(self):
+        async with self.sessions() as db, db.begin():
+            ref = await begin_registration(db, "telegram", 13001)
+            self.assertTrue(await waiting_for_registration_name(db, "telegram", 13001))
+            self.assertEqual((await entry_state(db, "telegram", 13001)).status, "new")
+            staged = await propose_registration(db, "telegram", 13001, "Князь   Артур")
+            self.assertEqual(staged.name, "Князь Артур")
+            self.assertNotEqual(staged.request_ref, ref)
+            self.assertFalse(await waiting_for_registration_name(db, "telegram", 13001))
+            self.assertEqual((await db.execute(select(func.count()).select_from(user.User))).scalar_one(), 0)
+            self.assertEqual((await db.execute(select(func.count()).select_from(PlayerAccount))).scalar_one(), 0)
+            with self.assertRaises(ValueError):
+                await confirm_registration(db, "telegram", 13001, ref)
+            with self.assertRaises(ValueError):
+                await confirm_registration(db, "telegram", 13002, staged.request_ref)
+            ready = await confirm_registration(db, "telegram", 13001, staged.request_ref)
+            self.assertEqual((ready.status, ready.name), ("ready", "Князь Артур"))
+            self.assertEqual((await entry_state(db, "telegram", 13001)).account_id, ready.account_id)
+            self.assertEqual((await db.execute(select(func.count()).select_from(user.User))).scalar_one(), 1)
+            self.assertEqual((await db.execute(select(func.count()).select_from(army.UserArmy))).scalar_one(), 1)
+            self.assertEqual((await db.execute(select(func.count()).select_from(base.UserBase))).scalar_one(), 1)
+            with self.assertRaises(ValueError):
+                await confirm_registration(db, "telegram", 13001, staged.request_ref)
+
+    async def test_registration_expiry_cancel_stale_ref_and_conflicting_character(self):
+        from datetime import timedelta
+        from services.platform_accounts import now_utc
+        from database.models.platform_identity import RegistrationDraft
+        async with self.sessions() as db, db.begin():
+            first = await propose_registration(db, "vk", 501, "Первый")
+            second = await propose_registration(db, "vk", 501, "Второй")
+            with self.assertRaises(ValueError):
+                await cancel_registration(db, "vk", 501, first.request_ref)
+            with self.assertRaises(ValueError):
+                await confirm_registration(db, "vk", 501, first.request_ref)
+            draft = await db.get(RegistrationDraft, ("vk", 501))
+            draft.expires_at = now_utc() - timedelta(seconds=1)
+            await db.flush()
+            with self.assertRaises(ValueError):
+                await confirm_registration(db, "vk", 501, second.request_ref)
+            self.assertEqual((await entry_state(db, "vk", 501)).status, "new")
+            fresh = await propose_registration(db, "vk", 501, "Третий")
+            await cancel_registration(db, "vk", 501, fresh.request_ref)
+            self.assertEqual((await db.execute(select(func.count()).select_from(user.User))).scalar_one(), 0)
+            await create_from_chat(db, "vk", 501)
+            with self.assertRaises(ValueError):
+                await propose_registration(db, "vk", 501, "Четвёртый")
+
+    async def test_name_validation_and_legacy_restoration_never_rename(self):
+        for name in ("<script>", "X", "   ", "9" * 30, "12345", "Пётр!"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                normalize_character_name(name)
+        self.assertEqual(normalize_character_name("  князь   Иван-2 "), "князь Иван-2")
+        async with self.sessions() as db, db.begin():
+            db.add(user.User(telegram_id=-404, full_name="Старинный герой", gold_coins=98765))
+            await db.flush()
+            with self.assertRaises(ValueError):
+                await propose_registration(db, "vk", 404, "Подмена")
+            restored = await create_from_chat(db, "vk", 404)
+            self.assertEqual(restored.name, "Старинный герой")
+            self.assertEqual((await db.get(user.User, -404)).gold_coins, 98765)
+
+    async def test_vk_and_telegram_named_starters_do_not_share_without_linking(self):
+        async with self.sessions() as db, db.begin():
+            tg = await propose_registration(db, "telegram", 202, "Московский князь")
+            vk = await propose_registration(db, "vk", 202, "Французский король")
+            first = await confirm_registration(db, "telegram", 202, tg.request_ref)
+            second = await confirm_registration(db, "vk", 202, vk.request_ref)
+            self.assertNotEqual(first.account_id, second.account_id)
+            self.assertEqual((await db.get(user.User, 202)).full_name, "Московский князь")
+            self.assertEqual((await db.get(user.User, -202)).full_name, "Французский король")
+            self.assertEqual((await db.execute(select(func.count()).select_from(user.User))).scalar_one(), 2)

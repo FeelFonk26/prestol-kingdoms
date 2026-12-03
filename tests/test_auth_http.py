@@ -256,3 +256,77 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await entry_state(db, "telegram", 3333)).status, "ready")
         finally:
             auth_api.settings.VK_GROUP_ID = old_group
+
+    async def test_explicit_named_signup_in_both_mini_apps(self):
+        for platform, uid, name in (
+            ("telegram", 71101, "Князь Всеволод"),
+            ("vk", 82202, "Король Генрих"),
+        ):
+            identity = ({"platform": "telegram", "initData": telegram_launch(uid)}
+                        if platform == "telegram" else
+                        {"platform": "vk", "launch_params": vk_launch(uid)})
+            status, before = await self.post("/api/auth/status", identity)
+            self.assertEqual((status, before["recognized"]), (200, False))
+            status, preview = await self.post("/api/auth/register/preview",
+                                               {**identity, "name": name})
+            self.assertEqual(status, 200)
+            self.assertEqual(preview["name"], name)
+            self.assertEqual(len(preview["reference"]), 24)
+            status, probe = await self.post("/api/auth/status", identity)
+            self.assertEqual((status, probe["recognized"]), (200, False))
+            async with self.sessions() as db:
+                self.assertIsNone(await db.get(platform_identity.PlatformIdentity, (platform, uid)))
+                self.assertIsNone(await db.get(user.User, uid if platform == "telegram" else -uid))
+            status, done = await self.post("/api/auth/register/confirm", {
+                **identity, "reference": preview["reference"]
+            })
+            self.assertEqual(status, 200)
+            self.assertEqual(done["name"], name)
+            self.assertTrue(done["token"])
+            status, profile = await self.profile(done["token"])
+            self.assertEqual(status, 200)
+            self.assertEqual(profile["name"], name)
+            self.assertEqual(profile["account_id"], done["account_id"])
+            self.assertEqual(profile["gold"], auth_api.settings.STARTING_GOLD)
+            status, replay = await self.post("/api/auth/register/confirm", {
+                **identity, "reference": preview["reference"]
+            })
+            self.assertEqual((status, replay["error"]), (409, "registration_rejected"))
+            status, relogged = await self.login(platform, uid)
+            self.assertEqual((status, relogged["account_id"]), (200, done["account_id"]))
+        async with self.sessions() as db:
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(user.User)
+            )).scalar_one(), 2)
+
+    async def test_mini_app_registration_is_bound_to_signed_owner_and_current_name(self):
+        owner = {"platform": "telegram", "initData": telegram_launch(901)}
+        stranger = {"platform": "telegram", "initData": telegram_launch(902)}
+        status, preview = await self.post("/api/auth/register/preview", {
+            **owner, "name": "Князь Андрей"
+        })
+        self.assertEqual(status, 200)
+        status, forged = await self.post("/api/auth/register/confirm", {
+            **stranger, "reference": preview["reference"]
+        })
+        self.assertEqual((status, forged["error"]), (409, "registration_rejected"))
+        status, invalid = await self.post("/api/auth/register/preview", {
+            **owner, "name": "<img src=x>"
+        })
+        self.assertEqual((status, invalid["error"]), (409, "registration_rejected"))
+        status, unsigned = await self.post("/api/auth/register/preview", {
+            "platform": "vk", "launch_params": "vk_user_id=123", "name": "Подмена"
+        })
+        self.assertEqual((status, unsigned["error"]), (401, "authentication_failed"))
+        status, done = await self.post("/api/auth/register/confirm", {
+            **owner, "reference": preview["reference"]
+        })
+        self.assertEqual((status, done["name"]), (200, "Князь Андрей"))
+        status, unauthorized = await self.post("/api/auth/register/confirm", {
+            "platform": "telegram", "initData": "invalid",
+            "reference": preview["reference"]
+        })
+        self.assertEqual((status, unauthorized["error"]), (401, "authentication_failed"))
+        async with self.sessions() as db:
+            self.assertIsNone(await db.get(user.User, 902))
+            self.assertIsNone(await db.get(user.User, 123))

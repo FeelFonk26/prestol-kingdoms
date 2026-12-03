@@ -5,7 +5,7 @@ from services.deployment_checks import validate_deployment
 
 def config(**overrides):
     values = dict(ENABLE_PLATFORM_AUTH=True, DATABASE_URL="postgresql+asyncpg://user:pass@localhost/game",
-                  PORT=8080, MINI_APP_URL="https://play.example.org/game",
+                  PORT=8080, API_BIND_HOST="127.0.0.1", MINI_APP_URL="https://play.example.org/game",
                   VK_COMMUNITY_TOKEN="token", VK_GROUP_ID=123,
                   VK_APP_ID=54935736, VK_APP_SECRET="secret")
     values.update(overrides)
@@ -25,6 +25,7 @@ class DeploymentCheckTests(unittest.TestCase):
         for changed in (
             dict(DATABASE_URL="sqlite+aiosqlite:///game.db"),
             dict(PORT=0),
+            dict(API_BIND_HOST="0.0.0.0"),
             dict(MINI_APP_URL="https://pikobot-app.pages.dev"),
             dict(MINI_APP_URL="http://play.example.org/game"),
             dict(VK_COMMUNITY_TOKEN="", VK_GROUP_ID=123),

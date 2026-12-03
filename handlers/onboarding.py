@@ -95,7 +95,7 @@ async def send_entry(message: Message, argument: str = "") -> None:
             "Привязать его к текущему Telegram-аккаунту?",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"onb:confirm:{preview.request_ref}")],
-                [InlineKeyboardButton(text="❌ Отмена", callback_data="onb:cancel")],
+                [InlineKeyboardButton(text="❌ Отмена", callback_data=f"onb:cancel:{preview.request_ref}")],
             ]), parse_mode="HTML"
         )
         return
@@ -168,9 +168,9 @@ async def onboarding_callback(call: CallbackQuery):
             async with AsyncSessionLocal() as db, db.begin():
                 state = await confirm_staged_link_from_chat(db, "telegram", uid, action.split(":")[1])
             await _reply(call, "Запрос отправлен. Открой исходный бот и выбери «Запросы привязки».")
-        elif action == "cancel":
+        elif action.startswith("cancel:"):
             async with AsyncSessionLocal() as db, db.begin():
-                await cancel_staged_link_from_chat(db, "telegram", uid)
+                await cancel_staged_link_from_chat(db, "telegram", uid, action.split(":")[1])
             await _reply(call, "Привязка отменена. Твой персонаж не изменён.",
                          InlineKeyboardMarkup(inline_keyboard=[
                              [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")]

@@ -131,16 +131,24 @@ async def onboarding_callback(call: CallbackQuery):
                 token, target = await issue_link_from_chat(db, "telegram", uid)
             if target != "vk":
                 raise ValueError("Wrong linking direction")
+            vk_url = (
+                f"https://vk.me/club{settings.VK_GROUP_ID}?ref=bind_{token}"
+                if settings.VK_GROUP_ID > 0 else None
+            )
+            buttons = []
+            if vk_url:
+                buttons.append([InlineKeyboardButton(
+                    text="📲 Открыть сообщения ВКонтакте", url=vk_url
+                )])
+            buttons.append([InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")])
             await _reply(
                 call, "🔗 <b>Привязка ВКонтакте</b>\n\n"
-                "Открой сообщения сообщества «ПРЕСТОЛ | Война королевств» "
-                "во ВКонтакте. Нажми «У меня уже есть персонаж» и "
-                "отправь боту одноразовый код одним сообщением.\n\n"
+                "Если кнопка откроет чат и ВК предложит «Начать», нажми её. "
+                "Подтверди найденного героя. Если запрос не подставился, "
+                "пришли код ниже в личные сообщения сообщества.\n\n"
                 f"<code>{html.escape(token)}</code>\n\n"
                 "Код действует 5 минут. Не передавай его другим.",
-                InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")]
-                ])
+                InlineKeyboardMarkup(inline_keyboard=buttons)
             )
         elif action == "existing":
             await _reply(

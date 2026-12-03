@@ -365,18 +365,28 @@ document.addEventListener('DOMContentLoaded',()=>{
       const result = await PrestolAuth.createLink();
       issuedLinkCode = result.link_token;
       if(result.target_platform==='telegram') {
-        const url='https://t.me/PrestolKingdomsBot?start=bind_'+encodeURIComponent(issuedLinkCode);
+        const url=result.chat_url || 'https://t.me/PrestolKingdomsBot?start=bind_'+encodeURIComponent(issuedLinkCode);
+        if(!/^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}\?start=bind_[A-Za-z0-9_-]{43}$/.test(url))
+          throw new Error('Некорректная ссылка на Telegram');
         el('open-link').href=url;
         el('open-link').hidden=false;
         el('link-code').hidden=true;
         el('copy-link').hidden=true;
         notice('Нажми «Подтвердить в Telegram». Ссылка одноразовая и действует 5 минут.');
       } else {
-        el('open-link').hidden=true;
+        const vkUrl=result.chat_url;
+        const direct=typeof vkUrl==='string' && /^https:\/\/vk\.me\/club[1-9][0-9]*\?ref=bind_[A-Za-z0-9_-]{43}$/.test(vkUrl);
+        el('open-link').hidden=!direct;
+        if(direct){
+          el('open-link').href=vkUrl;
+          el('open-link').textContent='📲 Открыть сообщения ВКонтакте';
+        }
         el('link-code').hidden=false;
         el('link-code').textContent=issuedLinkCode;
         el('copy-link').hidden=false;
-        notice('Отправь код в личные сообщения сообщества ВК, затем подтверди персонажа. Код действует 5 минут.');
+        notice(direct
+          ? 'Открой сообщения ВК, нажми «Начать» и подтверди героя. Если запрос не появился — отправь код вручную.'
+          : 'Отправь код в личные сообщения сообщества ВК, затем подтверди персонажа. Код действует 5 минут.');
       }
     } catch (error) { notice(error.message); }
   };

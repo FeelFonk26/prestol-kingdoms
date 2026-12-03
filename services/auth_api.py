@@ -146,8 +146,17 @@ async def create_link(request):
             token = await issue_link(db, record.platform, identity.external_id, target)
     except (ValueError, IntegrityError):
         return web.json_response({"error": "link_failed"}, status=400)
-    return web.json_response({"link_token": token, "target_platform": target},
-                             headers={"Cache-Control": "no-store"})
+    # Direct links are convenience-only. The destination bot requires an
+    # authenticated private-chat Start and an explicit confirm button.
+    chat_url = (
+        f"https://t.me/{settings.BOT_USERNAME}?start=bind_{token}"
+        if target == "telegram" else
+        (f"https://vk.me/club{settings.VK_GROUP_ID}?ref=bind_{token}"
+         if settings.VK_GROUP_ID > 0 else None)
+    )
+    return web.json_response({
+        "link_token": token, "target_platform": target, "chat_url": chat_url
+    }, headers={"Cache-Control": "no-store"})
 
 
 async def link_telegram(request):

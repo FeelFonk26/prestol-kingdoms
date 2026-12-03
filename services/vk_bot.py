@@ -47,6 +47,7 @@ VK_CONFIRM = "✅ Подтвердить привязку"
 VK_CANCEL = "❌ Отмена"
 VK_MENU = "↩️ В меню"
 VK_CODE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+VK_REF = re.compile(r"^bind_([A-Za-z0-9_-]{43})$")
 
 
 def _text_button(label, *, color="primary"):
@@ -111,7 +112,25 @@ async def handle_platform_message(http, message, uid, content):
     normal = words.casefold()
     start = {"/start", "start", "начать", "играть", "меню", "помощь", "/help", VK_MENU.casefold()}
     try:
-        if normal in start:
+        # A vk.me/club<ID>?ref=bind_TOKEN link passes 'ref' in the trusted
+        # message_new event when the player presses Start in the VK chat.
+        # We still require a separate confirmation; ref does not authenticate
+        # or create an account. Manual code entry remains a fallback.
+        referral = message.get("ref")
+        referral_match = VK_REF.fullmatch(referral) if isinstance(referral, str) else None
+        if normal in start and referral_match:
+            async with AsyncSessionLocal() as db, db.begin():
+                preview = await stage_link_from_chat(
+                    db, referral_match.group(1), "vk", uid
+                )
+            body = (
+                "🏰 Персонаж найден!\n\n"
+                f"👑 {preview.name or 'Воин'}\n\n"
+                "Привязать этого героя из Telegram к текущему ВКонтакте?"
+            )
+            keyboard = _keyboard(_text_button(VK_CONFIRM),
+                                 _text_button(VK_CANCEL, color="negative"))
+        elif normal in start:
             async with AsyncSessionLocal() as db:
                 state = await entry_state(db, "vk", uid)
             body, keyboard = _menu(state)

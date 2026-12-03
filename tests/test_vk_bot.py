@@ -68,9 +68,11 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.engine.dispose()
 
-    async def action(self, label, identifier=123, event_id=10):
+    async def action(self, label, identifier=123, event_id=10, ref=None):
         event = {"from_id": identifier, "peer_id": identifier,
                  "id": event_id, "text": label}
+        if ref is not None:
+            event["ref"] = ref
         with patch.object(vk_bot.settings, "ENABLE_PLATFORM_AUTH", True), \
              patch.object(vk_bot, "AsyncSessionLocal", self.sessions), \
              patch.object(vk_bot, "vk_call", new_callable=AsyncMock) as send:
@@ -129,3 +131,24 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("два персонажа", failed["message"])
         async with self.sessions() as db:
             self.assertEqual((await entry_state(db, "vk", 123)).status, "ready")
+
+    async def test_vkontakte_ref_link_stages_tg_hero_only_after_start(self):
+        async with self.sessions() as db, db.begin():
+            source = await create_from_chat(db, "telegram", 441)
+            token, target = await issue_link_from_chat(db, "telegram", 441)
+            self.assertEqual(target, "vk")
+        pending = await self.action("Начать", event_id=55, ref="bind_" + token)
+        self.assertIn("Персонаж найден", pending["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
+        confirmation = await self.action(vk_bot.VK_CONFIRM, event_id=56)
+        self.assertIn("ВКонтакте связаны", confirmation["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).account_id,
+                             source.account_id)
+
+    async def test_malformed_ref_does_not_link_or_create_hero(self):
+        reply = await self.action("Начать", event_id=70, ref="bind_not-a-real-code")
+        self.assertIn("Как начнём?", reply["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).status, "new")

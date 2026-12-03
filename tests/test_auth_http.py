@@ -223,3 +223,23 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await entry_state(db, "vk", 9876)).status, "new")
         finally:
             auth_api.settings.VK_GROUP_ID = old_group
+
+    async def test_telegram_mini_app_can_generate_vk_chat_ref_link(self):
+        old_group = auth_api.settings.VK_GROUP_ID
+        try:
+            auth_api.settings.VK_GROUP_ID = 654321
+            await self.create("telegram", 3333)
+            status, logged = await self.login("telegram", 3333)
+            self.assertEqual(status, 200)
+            status, link = await self.post(
+                "/api/auth/link", {}, bearer=logged["token"]
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(link["target_platform"], "vk")
+            self.assertEqual(link["chat_url"],
+                             "https://vk.me/club654321?ref=bind_" + link["link_token"])
+            self.assertEqual(len(link["link_token"]), 43)
+            async with self.sessions() as db:
+                self.assertEqual((await entry_state(db, "telegram", 3333)).status, "ready")
+        finally:
+            auth_api.settings.VK_GROUP_ID = old_group

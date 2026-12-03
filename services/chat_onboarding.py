@@ -171,7 +171,7 @@ async def confirm_staged_link_from_chat(
         db.add(ChatLinkPending(platform="ok_" + target_platform, external_id=target_id,
                                token_hash=pending.token_hash, expires_at=pending.expires_at))
     await db.flush()
-    return EntryState("awaiting_owner")
+    return EntryState("awaiting_owner", account_id=challenge.account_id, request_ref=request_ref)
 
 
 async def approve_link_from_source(db: AsyncSession, source_platform: str, source_id: int,

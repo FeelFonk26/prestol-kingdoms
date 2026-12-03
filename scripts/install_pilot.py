@@ -157,6 +157,10 @@ def install():
     origin = run(["git", "-C", str(LIVE), "remote", "get-url", "origin"], capture=True).stdout.strip()
     if not origin:
         raise RuntimeError("Live repository has no origin URL")
+    # Avoid accidental disclosure of embedded HTTPS credentials in git errors.
+    from urllib.parse import urlsplit
+    if origin.startswith(("http://", "https://")) and urlsplit(origin).username:
+        raise RuntimeError("Git origin embeds credentials; stage must be cloned with a safe remote")
     env_git = os.environ.copy()
     env_git["GIT_TERMINAL_PROMPT"] = "0"
     run(["git", "clone", "--single-branch", "--depth", "1",
@@ -246,6 +250,8 @@ if __name__ == "__main__":
     try:
         install()
     except Exception as exc:
-        # Never print secret-bearing exception arguments from the database layer.
-        print("Pilot staging stopped:", type(exc).__name__, file=sys.stderr)
+        # Print only our explicit, sanitized readiness failures.
+        # Subprocess/DB failures may include a URL/token; never stringify them.
+        message = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+        print("Pilot staging stopped:", message, file=sys.stderr)
         sys.exit(1)

@@ -34,7 +34,7 @@ def world_env(db_url, *, world, role):
         "API_BIND_HOST": "127.0.0.1",
     }
 
-from services.deployment_checks import validate_world_connection
+from services.deployment_checks import validate_world_connection, validate_world_schema
 from database.models.platform_identity import SharedWorldBinding
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -215,6 +215,7 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
         try:
             sessions = async_sessionmaker(engine, expire_on_commit=False)
             self.assertEqual(await validate_world_connection(sessions, world_id), world_id)
+            await validate_world_schema(sessions)
             bot = world_env(self.target_url, world=world_id, role="bot")
             api = world_env(self.target_url, world=world_id, role="api")
             self.assertEqual(await verify_both_connections(bot, api), world_id)
@@ -228,6 +229,21 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
             await engine.dispose()
         with self.assertRaisesRegex(ValueError, "Record count mismatch|Extra destination records"):
             await stamp_verified_world(self.path, self.target_url)
+
+    async def test_incomplete_migrated_schema_blocks_world_start(self):
+        counts = inspect_source(self.path)
+        await copy_snapshot(self.path, self.target_url, counts)
+        world_id = await stamp_verified_world(self.path, self.target_url)
+        engine = create_async_engine(self.target_url)
+        try:
+            sessions = async_sessionmaker(engine, expire_on_commit=False)
+            self.assertEqual(await validate_world_connection(sessions, world_id), world_id)
+            async with engine.begin() as connection:
+                await connection.execute(text("DROP TABLE platform_registration_drafts"))
+            with self.assertRaisesRegex(RuntimeError, "missing migrated tables"):
+                await validate_world_schema(sessions)
+        finally:
+            await engine.dispose()
 
     async def test_world_stamp_never_stamps_tampered_copy(self):
         counts = inspect_source(self.path)

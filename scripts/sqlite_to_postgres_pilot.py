@@ -7,12 +7,15 @@ to switch an existing Telegram bot from SQLite to PostgreSQL.
 """
 import argparse
 import asyncio
+import base64
+import hashlib
+import json
 import os
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import Boolean, DateTime, func, inspect, select, text
+from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, String, Table, Text, func, inspect, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 os.environ.setdefault("BOT_TOKEN", "migration-tool-does-not-contact-telegram")
@@ -20,6 +23,59 @@ from core.database import Base
 from database.models import army, base, battle, group, market, platform_identity, user  # noqa: F401
 
 IGNORED_TABLES = {"alembic_version"}
+# This table belongs to the existing standalone API. The pilot does NOT
+# execute it; preserve its complete schema and typed rows in a separate archive.
+ARCHIVE_ONLY_TABLES = {"prestol_api_actions"}
+archive_meta = MetaData()
+archive_table = Table(
+    "pilot_legacy_sqlite_archive", archive_meta,
+    Column("table_name", String(128), primary_key=True),
+    Column("schema_json", Text, nullable=False),
+    Column("rows_json", Text, nullable=False),
+    Column("row_count", Integer, nullable=False),
+    Column("sha256", String(64), nullable=False),
+)
+
+
+def _legacy_value(value):
+    """Encode SQLite values with explicit types, including exact BLOB bytes."""
+    if value is None:
+        return ["null", None]
+    if isinstance(value, bytes):
+        return ["blob", base64.b64encode(value).decode("ascii")]
+    if isinstance(value, int):
+        return ["integer", str(value)]
+    if isinstance(value, float):
+        return ["real", repr(value)]
+    if isinstance(value, str):
+        return ["text", value]
+    raise ValueError("Unsupported legacy SQLite value type")
+
+
+def _legacy_archive(sqlite, name):
+    if name not in ARCHIVE_ONLY_TABLES:
+        raise ValueError("Unexpected legacy table")
+    quoted = '"' + name.replace('"', '""') + '"'
+    schema = {
+        "objects": [
+            dict(row) for row in sqlite.execute(
+                "SELECT type, name, tbl_name, sql FROM sqlite_master "
+                "WHERE tbl_name = ? ORDER BY type, name", (name,)
+            )
+        ],
+        "columns": [dict(row) for row in sqlite.execute(f"PRAGMA table_xinfo({quoted})")],
+    }
+    if not any(obj["type"] == "table" and obj["sql"] for obj in schema["objects"]):
+        raise ValueError("Legacy table definition missing")
+    rows = [
+        [_legacy_value(v) for v in tuple(row)]
+        for row in sqlite.execute(f"SELECT * FROM {quoted}")
+    ]
+    schema_json = json.dumps(schema, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    rows_json = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+    checksum = hashlib.sha256(rows_json.encode("utf-8")).hexdigest()
+    return dict(table_name=name, schema_json=schema_json, rows_json=rows_json,
+                row_count=len(rows), sha256=checksum)
 
 
 def connect_readonly(path: Path):
@@ -40,7 +96,7 @@ def inspect_source(path: Path):
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         ).fetchall()}
         known = set(Base.metadata.tables)
-        unknown = present - known - IGNORED_TABLES
+        unknown = present - known - IGNORED_TABLES - ARCHIVE_ONLY_TABLES
         if unknown:
             raise ValueError("Unknown source tables (refusing incomplete copy): " + ", ".join(sorted(unknown)))
         report = {}
@@ -54,6 +110,8 @@ def inspect_source(path: Path):
                 raise ValueError(f"Unknown columns in {table.name}: {sorted(extra)}")
             count = db.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
             report[table.name] = count
+        for name in sorted(present & ARCHIVE_ONLY_TABLES):
+            report[name] = _legacy_archive(db, name)["row_count"]
         if "users" not in present:
             raise ValueError("No users table found; incorrect source database?")
         for name in ("user_armies", "user_bases"):
@@ -97,7 +155,7 @@ async def copy_snapshot(source, url, expected):
             existing = await conn.run_sync(
                 lambda sync: set(inspect(sync).get_table_names())
             )
-            unknown_destination = existing - set(Base.metadata.tables) - IGNORED_TABLES
+            unknown_destination = existing - set(Base.metadata.tables) - IGNORED_TABLES - {archive_table.name}
             if unknown_destination:
                 raise ValueError("Destination has unknown tables. Use an EMPTY dedicated staging DB.")
             for name in existing & set(Base.metadata.tables):
@@ -106,7 +164,14 @@ async def copy_snapshot(source, url, expected):
                 )).scalar_one()
                 if count:
                     raise ValueError("Destination has existing rows: " + name)
+            if archive_table.name in existing:
+                archived = (await conn.execute(
+                    select(func.count()).select_from(archive_table)
+                )).scalar_one()
+                if archived:
+                    raise ValueError("Destination has archived legacy rows")
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(archive_meta.create_all)
             with connect_readonly(source) as sqlite:
                 for table in Base.metadata.sorted_tables:
                     if table.name not in expected:
@@ -128,6 +193,17 @@ async def copy_snapshot(source, url, expected):
                     )).scalar_one()
                     if actual != copied:
                         raise ValueError(f"Destination count mismatch: {table.name}")
+                for name in sorted(ARCHIVE_ONLY_TABLES & set(expected)):
+                    archive = _legacy_archive(sqlite, name)
+                    if archive["row_count"] != expected[name]:
+                        raise ValueError("Legacy archive changed while copying; aborting")
+                    await conn.execute(archive_table.insert().values(**archive))
+                    stored = (await conn.execute(
+                        select(archive_table.c.sha256, archive_table.c.row_count)
+                        .where(archive_table.c.table_name == name)
+                    )).one()
+                    if tuple(stored) != (archive["sha256"], expected[name]):
+                        raise ValueError("Legacy archive failed verification")
             # Explicitly set generated serial sequences beyond migrated IDs.
             for name in ("market_items", "battle_logs"):
                 if expected.get(name, 0):

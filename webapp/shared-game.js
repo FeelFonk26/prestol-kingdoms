@@ -298,6 +298,84 @@ function renderInventory(items) {
   }
 }
 
+let marketRefreshing = false;
+function renderMarket(market) {
+  const listings = el('market-listings');
+  const inventory = el('market-inventory');
+  const selector = el('market-type');
+  if (!listings || !inventory || !selector) return;
+  const itemTypes = market.item_types || {};
+  const oldSelection = selector.value;
+  selector.replaceChildren();
+  for (const [type, name] of Object.entries(itemTypes)) {
+    const option = document.createElement('option');
+    option.value = type;
+    option.textContent = name;
+    selector.append(option);
+  }
+  if (Object.hasOwn(itemTypes, oldSelection)) selector.value = oldSelection;
+  selector.disabled = Object.keys(itemTypes).length === 0;
+  el('btn-market-sell').disabled = selector.disabled;
+
+  inventory.replaceChildren();
+  if (!market.inventory.length) {
+    const empty = document.createElement('li');
+    empty.textContent = 'Предметов пока нет.';
+    inventory.append(empty);
+  }
+  for (const item of market.inventory) {
+    const entry = document.createElement('li');
+    entry.textContent = (itemTypes[item.type] || item.type) +
+      ' · свободно: ' + item.available + ' · на продаже: ' + item.reserved;
+    inventory.append(entry);
+  }
+
+  listings.replaceChildren();
+  if (!market.listings.length) {
+    const empty = document.createElement('p');
+    empty.textContent = 'Сейчас подтверждённых объявлений нет.';
+    listings.append(empty);
+  }
+  for (const item of market.listings) {
+    if (!Number.isInteger(item.id) || item.id <= 0) continue;
+    const row = document.createElement('div');
+    row.className = 'infra-row-card';
+    row.style.marginTop = '10px';
+    row.style.padding = '12px';
+    const info = document.createElement('p');
+    const price = Number(item.price).toLocaleString('ru-RU');
+    info.textContent = (itemTypes[item.type] || item.name || item.type) +
+      ' · ' + price + (item.currency === 'DIAMOND' ? ' 💎' : ' 🪙') +
+      ' · продавец: ' + item.seller_name;
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.className = 'btn btn-secondary';
+    control.textContent = item.mine ? '↩️ Снять с продажи' : '🛒 Купить';
+    control.onclick = () => {
+      if (busy || needsRefresh) return;
+      const question = item.mine
+        ? 'Отменить продажу? Предмет вернётся в доступный инвентарь.'
+        : 'Купить предмет за ' + price + (item.currency === 'DIAMOND' ? ' алмазов?' : ' золота?');
+      if (window.confirm(question)) {
+        act(item.mine ? 'market_cancel' : 'market_buy', {listing_id:item.id});
+      }
+    };
+    row.append(info, control);
+    listings.append(row);
+  }
+  el('market-status').textContent = 'Подтверждённых объявлений: ' + market.listings.length;
+}
+async function refreshMarket() {
+  if (!signedIn || !state || marketRefreshing) return;
+  marketRefreshing = true;
+  try {
+    const result = await PrestolAuth.market();
+    renderMarket(result);
+  } finally {
+    marketRefreshing = false;
+  }
+}
+
 function renderRaidStatus() {
   if (!state) return;
   const horns = el('raid-horns-status');
@@ -414,6 +492,10 @@ async function act(action,args={}) {
     } catch (syncError) {
       notice(result.message+' — действие обработано, но данные пока не обновились. Новые покупки временно заблокированы.');
     }
+    if (action.startsWith('market_')) {
+      try { await refreshMarket(); }
+      catch (error) { notice('Операция обработана, но рынок не обновился: ' + error.message); }
+    }
   } catch(e) {
     if(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) pending=null;
     notice('Не удалось завершить запрос: '+e.message);
@@ -474,7 +556,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     busy=true;
     try {
       if(!signedIn){await PrestolAuth.login(); signedIn=true;}
-      const parts=await Promise.all(['citadel','barracks','rewards','raids'].map(async name=>{
+      const parts=await Promise.all(['citadel','barracks','rewards','raids','market'].map(async name=>{
         const r=await fetch('components/'+name+'-ru.html');
         if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
         return r.text();
@@ -492,6 +574,31 @@ document.addEventListener('DOMContentLoaded',()=>{
             act('buy_vip',{plan_key:plan});
         };
       }
+      const marketRefreshButton = el('btn-market-refresh');
+      if (marketRefreshButton) marketRefreshButton.onclick = async () => {
+        if (busy || marketRefreshing) return;
+        marketRefreshButton.disabled = true;
+        try { await refreshMarket(); }
+        catch (error) { notice('Не удалось обновить рынок: ' + error.message); }
+        finally { marketRefreshButton.disabled = false; }
+      };
+      const marketSellButton = el('btn-market-sell');
+      if (marketSellButton) marketSellButton.onclick = () => {
+        if (busy || needsRefresh) return;
+        const item_type = el('market-type').value;
+        const currency = el('market-currency').value;
+        const raw = el('market-price').value.trim();
+        const price = Number(raw);
+        if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(price) || price < 1 || price > 1000000000) {
+          notice('Введите целую цену от 1 до 1 000 000 000.'); return;
+        }
+        const name = el('market-type').selectedOptions[0]?.textContent || item_type;
+        if (window.confirm('Выставить «' + name + '» за ' +
+                           price.toLocaleString('ru-RU') +
+                           (currency === 'DIAMOND' ? ' алмазов?' : ' золота?'))) {
+          act('market_sell', {item_type, price, currency});
+        }
+      };
       const rechargeButton = el('btn-recharge-horn');
       if(rechargeButton) rechargeButton.onclick = () => {
         if(window.confirm('Восстановить 1 боевой рог за 3 игровых алмаза?'))
@@ -523,8 +630,8 @@ document.addEventListener('DOMContentLoaded',()=>{
         finally { reloadButton.disabled = false; }
       };
       await refresh();
-      try { await Promise.all([refreshRaids(), refreshRanking()]); }
-      catch(e) { notice('Королевство открыто, но рейтинг или рейды пока недоступны.'); }
+      try { await Promise.all([refreshRaids(), refreshRanking(), refreshMarket()]); }
+      catch(e) { notice('Королевство открыто, но рынок, рейтинг или рейды пока недоступны.'); }
       el('login').hidden=true;
       el('chat-entry').hidden=true;
       el('create').hidden=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
@@ -648,6 +755,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
     document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab));
     document.querySelectorAll('[data-tab]').forEach(p=>p.classList.toggle('active',p===b));
+    if (b.dataset.tab === 'tab-market' && !busy) {
+      refreshMarket().catch(error => notice('Не удалось получить рынок: ' + error.message));
+    }
   });
 });
 

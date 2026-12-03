@@ -106,13 +106,14 @@ async def registration_preview(request):
     try:
         body = await request.json()
         platform, uid, _, _ = signed_registration_identity(body)
+    except (VKAuthError, ValueError, KeyError, TypeError):
+        return web.json_response({"error": "authentication_failed"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+    try:
         async with AsyncSessionLocal() as db, db.begin():
             draft = await propose_registration(db, platform, uid, body.get("name"))
         return web.json_response({"name": draft.name, "reference": draft.request_ref,
             "expires_in_seconds": 600}, headers={"Cache-Control": "no-store"})
-    except VKAuthError:
-        return web.json_response({"error": "authentication_failed"}, status=401,
-                                 headers={"Cache-Control": "no-store"})
     except (ValueError, KeyError, IntegrityError):
         return web.json_response({"error": "registration_rejected"}, status=409,
                                  headers={"Cache-Control": "no-store"})
@@ -123,7 +124,11 @@ async def registration_confirm(request):
     try:
         body = await request.json()
         platform, uid, signature, expiry = signed_registration_identity(body)
-        reference = body.get("reference") if isinstance(body, dict) else None
+    except (VKAuthError, ValueError, KeyError, TypeError):
+        return web.json_response({"error": "authentication_failed"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+    try:
+        reference = body.get("reference")
         if not isinstance(reference, str) or len(reference) != 24:
             raise ValueError("Invalid confirmation")
         async with AsyncSessionLocal() as db, db.begin():
@@ -133,9 +138,6 @@ async def registration_confirm(request):
             token = await issue_session(db, platform, uid)
         return web.json_response({"token": token, "account_id": created.account_id,
                                   "name": created.name}, headers={"Cache-Control": "no-store"})
-    except VKAuthError:
-        return web.json_response({"error": "authentication_failed"}, status=401,
-                                 headers={"Cache-Control": "no-store"})
     except (ValueError, KeyError, IntegrityError):
         return web.json_response({"error": "registration_rejected"}, status=409,
                                  headers={"Cache-Control": "no-store"})

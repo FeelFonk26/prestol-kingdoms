@@ -33,6 +33,25 @@ window.PrestolAuth = (() => {
     }
     return response.status === 204 ? null : response.json();
   }
+  // Identity probe validates the platform signature server-side. It is
+  // intentionally read-only so a first-time visitor can enter a linking
+  // code before we create any character.
+  async function status() {
+    const tg = window.Telegram?.WebApp;
+    const query = new URLSearchParams(location.search);
+    if (query.has('vk_app_id') && query.has('sign')) {
+      const bridge = window.vkBridge;
+      if (!bridge?.send) throw new Error('VK Bridge недоступен');
+      await bridge.send('VKWebAppInit');
+      return request('status', {platform:'vk', launch_params:location.search});
+    }
+    if (tg?.initData) {
+      tg.ready();
+      return request('status', {platform:'telegram', initData:tg.initData});
+    }
+    throw new Error('Откройте игру через Telegram или ВКонтакте');
+  }
+
   async function login(linkToken) {
     const tg = window.Telegram?.WebApp;
     const query = new URLSearchParams(location.search);
@@ -60,6 +79,7 @@ window.PrestolAuth = (() => {
   }
   return Object.freeze({
     login,
+    status,
     profile: () => request('profile', undefined, true, 'player'),
     action: (action, args, request_id) => {
       if (!request_id) throw new Error('Необходим идентификатор операции');

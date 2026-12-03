@@ -48,3 +48,49 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
             for amount in (True, -1, 0, 1001, 1.5):
                 with self.assertRaises(ValueError):
                     await execute_action(db, self.account, {"request_id": str(uuid4()), "action": "train_troops", "troop_type": "infantry", "amount": amount})
+
+    async def test_daily_reward_once_for_both_duplicate_and_new_requests(self):
+        first_action = {"request_id": str(uuid4()), "action": "claim_daily"}
+        async with self.sessions() as db, db.begin():
+            first = await execute_action(db, self.account, first_action)
+            self.assertTrue(first["ok"])
+            self.assertEqual(first["gold"], 1500)
+            diamonds = first["diamonds"]
+        async with self.sessions() as db, db.begin():
+            replay = await execute_action(db, self.account, first_action)
+            self.assertEqual(replay, first)
+            another = await execute_action(db, self.account, {
+                "request_id": str(uuid4()), "action": "claim_daily"})
+            self.assertFalse(another["ok"])
+            self.assertEqual(another["gold"], 1500)
+            self.assertEqual(another["diamonds"], diamonds)
+
+    async def test_vip_is_atomic_and_request_identity_protects_membership(self):
+        async with self.sessions() as db, db.begin():
+            player = await db.get(user.User, 123)
+            player.diamonds = 450
+        body = {"request_id": str(uuid4()), "action": "buy_vip", "plan_key": "7d"}
+        async with self.sessions() as db, db.begin():
+            first = await execute_action(db, self.account, body)
+            self.assertTrue(first["ok"])
+            self.assertEqual(first["diamonds"], 150)
+        async with self.sessions() as db, db.begin():
+            self.assertEqual(await execute_action(db, self.account, body), first)
+            with self.assertRaises(ValueError):
+                await execute_action(db, self.account, dict(body, plan_key="2d"))
+            player = await db.get(user.User, 123)
+            self.assertEqual(player.membership_tier, "VIP")
+            self.assertIsNotNone(player.membership_expires_at)
+            rejected = await execute_action(db, self.account, {
+                "request_id": str(uuid4()), "action": "buy_vip", "plan_key": "28d"})
+            self.assertFalse(rejected["ok"])
+            self.assertEqual(rejected["diamonds"], 150)
+
+    async def test_vip_rejects_unrecognized_plans(self):
+        for plan in (None, "", "300d", 2, "VIP", True):
+            with self.subTest(plan=plan):
+                async with self.sessions() as db, db.begin():
+                    with self.assertRaises(ValueError):
+                        await execute_action(db, self.account, {
+                            "request_id": str(uuid4()), "action": "buy_vip",
+                            "plan_key": plan})

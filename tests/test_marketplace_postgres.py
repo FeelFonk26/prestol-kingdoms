@@ -80,6 +80,56 @@ class PostgreSQLMarketplaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse((await db.get(market.MarketItem, listing_id)).is_active)
             self.assertEqual((await db.execute(select(market.MarketEscrow))).scalars().all(), [])
 
+    async def test_only_one_listing_can_reserve_a_owned_item(self):
+        async with self.sessions() as db:
+            seller = await db.get(user.User, 101)
+            await grant_item(db, seller, "SHIELD", "pg-test-shield")
+            await db.commit()
+
+        async def list_item():
+            async with self.sessions() as db:
+                seller = await db.get(user.User, 101)
+                return await create_market_listing(db, seller, "SHIELD", "GOLD", 40)
+
+        results = await asyncio.wait_for(
+            asyncio.gather(list_item(), list_item()), timeout=20)
+        self.assertEqual(sum(ok for ok, _ in results), 1, results)
+        async with self.sessions() as db:
+            self.assertEqual(len((await db.execute(select(market.MarketItem))).scalars().all()), 1)
+            self.assertEqual(len((await db.execute(select(market.MarketEscrow))).scalars().all()), 1)
+            self.assertEqual(len((await db.execute(select(market.OwnedItem))).scalars().all()), 1)
+
+    async def test_replayed_purchase_cannot_charge_or_transfer_again(self):
+        listing_id = await self._offer()
+        for expected in (True, False):
+            async with self.sessions() as db:
+                buyer = await db.get(user.User, 102)
+                ok, message = await buy_market_item(db, buyer, listing_id)
+                self.assertEqual(ok, expected, message)
+        async with self.sessions() as db:
+            seller = await db.get(user.User, 101)
+            buyer = await db.get(user.User, 102)
+            self.assertEqual((seller.gold_coins, buyer.gold_coins), (140, 60))
+            item = (await db.execute(select(market.OwnedItem))).scalar_one()
+            self.assertEqual(item.owner_id, 102)
+            self.assertEqual((await db.execute(select(market.MarketEscrow))).scalars().all(), [])
+
+    async def test_stale_escrow_owner_rejected_without_charging(self):
+        listing_id = await self._offer()
+        async with self.sessions() as db:
+            escrow = await db.get(market.MarketEscrow, listing_id)
+            owned = await db.get(market.OwnedItem, escrow.item_id)
+            owned.owner_id = 103
+            await db.commit()
+        async with self.sessions() as db:
+            buyer = await db.get(user.User, 102)
+            ok, message = await buy_market_item(db, buyer, listing_id)
+            self.assertFalse(ok, message)
+        async with self.sessions() as db:
+            self.assertEqual((await db.get(user.User, 101)).gold_coins, 100)
+            self.assertEqual((await db.get(user.User, 102)).gold_coins, 100)
+            self.assertTrue((await db.get(market.MarketItem, listing_id)).is_active)
+
     async def test_insufficient_funds_keeps_listing_and_escrow(self):
         listing_id = await self._offer()
         async with self.sessions() as db:

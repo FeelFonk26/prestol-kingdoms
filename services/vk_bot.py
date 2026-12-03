@@ -13,6 +13,8 @@ from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
     approve_link_from_source, owner_requests, reject_owner_request, profile_from_chat,
+    begin_registration, waiting_for_registration_name, propose_registration,
+    confirm_registration, cancel_registration,
 )
 from services.platform_accounts import AccountConflict
 from core.config import settings
@@ -146,6 +148,8 @@ async def handle_platform_message(http, message, uid, content):
         if isinstance(payload, dict) and payload.get("link_action") in ("allow", "deny"):
             verb = "Разрешить" if payload["link_action"] == "allow" else "Отклонить"
             words = f"{verb} {payload.get('target')} {payload.get('ref')}"
+        if isinstance(payload, dict) and payload.get("registration_action") in ("confirm", "cancel"):
+            words = f"reg_{payload['registration_action']} {payload.get('ref')}"
     except (ValueError, TypeError):
         pass
     normal = words.casefold()
@@ -173,11 +177,40 @@ async def handle_platform_message(http, message, uid, content):
             async with AsyncSessionLocal() as db:
                 state = await entry_state(db, "vk", uid)
             body, keyboard = _menu(state)
-        elif words in (VK_CREATE, VK_CONTINUE):
+        elif words == VK_CREATE:
             async with AsyncSessionLocal() as db, db.begin():
-                state = await create_from_chat(db, "vk", uid)
+                ref = await begin_registration(db, "vk", uid)
+            body = ("⚔️ Как назовём твоего героя?\n\n"
+                    "Отправь имя одним сообщением (2–24 символа).\n"
+                    "Уже есть персонаж в Telegram? Не создавай второго — привяжи его.")
+            keyboard = _keyboard(_text_button(VK_CANCEL, color="negative",
+                payload={"registration_action":"cancel", "ref":ref}))
+        elif words == VK_CONTINUE:
+            async with AsyncSessionLocal() as db, db.begin():
+                before = await entry_state(db, "vk", uid)
+                if before.status == "legacy":
+                    state = await create_from_chat(db, "vk", uid)
+                    ref = None
+                else:
+                    ref = await begin_registration(db, "vk", uid)
+                    state = None
+            if state:
+                body, keyboard = _menu(state)
+                body = "✅ Персонаж восстановлен!\n\n" + body
+            else:
+                body = "⚔️ Напиши имя твоего героя, чтобы завершить создание."
+                keyboard = _keyboard(_text_button(VK_CANCEL, color="negative",
+                    payload={"registration_action":"cancel", "ref":ref}))
+        elif re.fullmatch(r"reg_confirm [a-f0-9]{24}", words):
+            async with AsyncSessionLocal() as db, db.begin():
+                state = await confirm_registration(db, "vk", uid, words.split()[-1])
             body, keyboard = _menu(state)
-            body = "✅ Персонаж готов!\n\n" + body
+            body = "✅ Герой создан!\n\n" + body
+        elif re.fullmatch(r"reg_cancel [a-f0-9]{24}", words):
+            async with AsyncSessionLocal() as db, db.begin():
+                await cancel_registration(db, "vk", uid, words.split()[-1])
+                state = await entry_state(db, "vk", uid)
+            body, keyboard = _menu(state)
         elif words == VK_EXISTING:
             body = (
                 "🔗 Уже играешь в Telegram?\n\n"
@@ -266,7 +299,27 @@ async def handle_platform_message(http, message, uid, content):
             body = "Привязка отменена. Прогресс не изменён."
             keyboard = _keyboard(_text_button(VK_MENU))
         else:
-            return
+            async with AsyncSessionLocal() as db:
+                pending_name = await waiting_for_registration_name(db, "vk", uid)
+            if not pending_name:
+                return
+            try:
+                async with AsyncSessionLocal() as db, db.begin():
+                    draft = await propose_registration(db, "vk", uid, words)
+            except ValueError:
+                body = "Имя: от 2 до 24 символов, используй буквы, цифры, пробел или дефис."
+                keyboard = _keyboard(_text_button(VK_MENU, color="secondary"))
+            else:
+                body = (f"👑 Создать героя «{draft.name}»?\n\n"
+                        "Если уже играешь в Telegram, выбери привязку вместо создания.")
+                keyboard = _keyboard(
+                    _text_button("✅ Создать героя", payload={
+                        "registration_action":"confirm", "ref":draft.request_ref
+                    }),
+                    _text_button(VK_CANCEL, color="negative", payload={
+                        "registration_action":"cancel", "ref":draft.request_ref
+                    }),
+                )
     except AccountConflict:
         body = ("⚠️ На разных платформах уже существуют два персонажа. "
                 "Автоматическое объединение может уничтожить прогресс, "

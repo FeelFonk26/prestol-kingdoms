@@ -1,7 +1,7 @@
 """Authentication HTTP routes. Mount explicitly on a trusted HTTPS backend."""
 import os
 from datetime import datetime, timezone
-from services.vk_auth import verify_vk_session
+from services.vk_auth import verify_vk_session, VKAuthError
 from aiohttp import web
 from sqlalchemy.exc import IntegrityError
 from core.database import AsyncSessionLocal
@@ -50,6 +50,12 @@ async def account_status(request):
             identity = await db.get(PlatformIdentity, (platform, uid))
             return web.json_response({"recognized": identity is not None},
                                      headers={"Cache-Control": "no-store"})
+    except VKAuthError as error:
+        # Only a fixed, non-sensitive reason. Never return signed URL or key.
+        return web.json_response(
+            {"error": "authentication_failed", "reason": error.code}, status=401,
+            headers={"Cache-Control": "no-store"}
+        )
     except (ValueError, KeyError, IntegrityError):
         return web.json_response({"error": "authentication_failed"}, status=401,
                                  headers={"Cache-Control": "no-store"})
@@ -153,6 +159,11 @@ async def vk_login(request):
     except AccountConflict:
         return web.json_response({"error": "account_conflict"}, status=409,
                                  headers={"Cache-Control": "no-store"})
+    except VKAuthError as error:
+        return web.json_response(
+            {"error": "authentication_failed", "reason": error.code}, status=401,
+            headers={"Cache-Control": "no-store"}
+        )
     except (ValueError, IntegrityError, KeyError):
         return web.json_response({"error": "authentication_failed"}, status=401)
     return web.json_response({"token": token, "account_id": account_id},

@@ -24,27 +24,55 @@ ROUTE_SUFFIXES = {"add_get": "GET", "add_post": "POST", "add_put": "PUT",
                   "delete": "DELETE", "patch": "PATCH"}
 
 
-def discover_literal_routes(path: Path) -> set[tuple[str, str]]:
-    """Find literal /api paths without ever running untrusted legacy code."""
+def _route_inventory(path: Path) -> tuple[set[tuple[str, str]], list[int]]:
+    """Collect static routes and line numbers needing a manual route audit.
+
+    Parsing never imports the legacy module. Dynamic paths or methods cannot
+    be certified by a static scanner and must not silently disappear.
+    """
     if path.is_symlink() or not path.is_file():
         raise ValueError("Legacy API source is missing or a symlink")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found = set()
+    unresolved = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
-        method = ROUTE_SUFFIXES.get(node.func.attr)
-        if not method:
-            continue
-        if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-            route = node.args[0].value
-            if route.startswith("/api/"):
-                found.add((method, route))
-    return found
+        name = node.func.attr
+        if name in ROUTE_SUFFIXES:
+            if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                path_arg = node.args[0].value
+                if path_arg.startswith("/api/"):
+                    found.add((ROUTE_SUFFIXES[name], path_arg))
+            elif name.startswith("add_") or (
+                isinstance(node.func.value, ast.Name) and
+                node.func.value.id in ("app", "router", "routes", "web")
+            ):
+                unresolved.add(node.lineno)
+        elif name in ("add_route", "route"):
+            if (len(node.args) >= 2 and
+                    all(isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                        for arg in node.args[:2])):
+                method, path_arg = node.args[0].value.upper(), node.args[1].value
+                if path_arg.startswith("/api/"):
+                    if method in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"):
+                        found.add((method, path_arg))
+                    else:
+                        unresolved.add(node.lineno)
+            else:
+                unresolved.add(node.lineno)
+        elif name == "add_view":
+            # Class-based views may implement multiple methods.
+            unresolved.add(node.lineno)
+    return found, sorted(unresolved)
 
+
+def discover_literal_routes(path: Path) -> set[tuple[str, str]]:
+    """Return only explicit HTTP method/path pairs; use audit for warnings."""
+    return _route_inventory(path)[0]
 
 def audit_legacy_api(legacy_app: Path, new_auth_api: Path, sqlite_backup: Path) -> dict:
-    old_routes = discover_literal_routes(legacy_app)
+    old_routes, unresolved = _route_inventory(legacy_app)
     new_routes = discover_literal_routes(new_auth_api)
     # The generic health route is served in main.py, not auth_api.py.
     new_routes.add(("GET", "/api/health"))
@@ -61,6 +89,7 @@ def audit_legacy_api(legacy_app: Path, new_auth_api: Path, sqlite_backup: Path) 
         "legacy_routes": sorted(old_routes),
         "new_routes": sorted(new_routes),
         "missing_legacy_routes": sorted(missing),
+        "legacy_unresolved_route_lines": unresolved,
         "legacy_receipt_rows": sidecar["row_count"] if sidecar else 0,
         "legacy_receipt_sha256": sidecar["sha256"] if sidecar else None,
         # A matching route path alone does NOT imply a matching game contract.
@@ -83,6 +112,8 @@ def main():
     print("Routes missing in the new API:")
     for method, route in result["missing_legacy_routes"]:
         print(" ", method, route)
+    print("Unresolved legacy route registrations (source lines):",
+          result["legacy_unresolved_route_lines"])
     print("Archived legacy action receipts:", result["legacy_receipt_rows"])
     print("Legacy receipts SHA256:", result["legacy_receipt_sha256"] or "absent")
     print("NOT A CUTOVER CERTIFICATE. Verify semantics, auth and idempotency separately.")

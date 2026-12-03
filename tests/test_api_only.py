@@ -7,6 +7,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import main
 
 
+class BotOnlyModeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bot_only_worker_never_binds_an_http_port(self):
+        with patch.object(main.settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(main.settings, "BOT_ONLY", True), \
+             patch.object(main.settings, "PORT", 0), \
+             patch.object(main.web, "AppRunner") as runner, \
+             patch.object(main.web, "TCPSite") as site:
+            self.assertIsNone(await main.start_render_health_server())
+            runner.assert_not_called()
+            site.assert_not_called()
+
+
 class APIOnlyModeTests(unittest.IsolatedAsyncioTestCase):
     async def test_pilot_starts_http_only_and_cleans_up(self):
         runner = MagicMock()

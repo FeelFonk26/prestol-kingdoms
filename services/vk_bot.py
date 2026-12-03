@@ -12,7 +12,7 @@ from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
-    approve_link_from_source, owner_requests, reject_owner_request,
+    approve_link_from_source, owner_requests, reject_owner_request, profile_from_chat,
 )
 from services.platform_accounts import AccountConflict
 from core.config import settings
@@ -46,6 +46,7 @@ VK_CREATE = "⚔️ Создать персонажа"
 VK_CONTINUE = "🏰 Продолжить моего персонажа"
 VK_EXISTING = "🔗 У меня уже есть персонаж"
 VK_LINK_TG = "🔗 Привязать Telegram"
+VK_PROFILE = "👤 Профиль"
 VK_CONFIRM = "✅ Подтвердить привязку"
 VK_CANCEL = "❌ Отмена"
 VK_MENU = "↩️ В меню"
@@ -78,7 +79,7 @@ def _menu(state):
             "Твоё королевство готово. Играй или привяжи Telegram.",
             _keyboard(
                 _url_button("🎮 Продолжить игру", f"https://vk.com/app{settings.VK_APP_ID}"),
-                _text_button(VK_LINK_TG),
+                [_text_button(VK_PROFILE), _text_button(VK_LINK_TG)],
                 _text_button("Запросы привязки"),
             )
         )
@@ -189,6 +190,16 @@ async def handle_platform_message(http, message, uid, content):
                 _url_button("📲 Открыть Telegram", "https://t.me/PrestolKingdomsBot"),
                 _text_button(VK_MENU, color="secondary"),
             )
+        elif words == VK_PROFILE:
+            async with AsyncSessionLocal() as db:
+                profile = await profile_from_chat(db, "vk", uid)
+            tg = "✅" if profile.telegram_connected else "❌"
+            vk = "✅" if profile.vk_connected else "❌"
+            body = (f"👤 Профиль: {profile.name}\n\n"
+                    f"🪙 Золото: {profile.gold:,}\n💎 Алмазы: {profile.diamonds:,}\n"
+                    f"🏰 Крепость: уровень {profile.castle_level}\n⚔️ Войска: {profile.troops:,}\n\n"
+                    f"🔗 Telegram {tg} | ВКонтакте {vk}")
+            keyboard = _keyboard(_text_button(VK_LINK_TG), _text_button(VK_MENU, color="secondary"))
         elif words == VK_LINK_TG:
             async with AsyncSessionLocal() as db, db.begin():
                 token, target = await issue_link_from_chat(db, "vk", uid)

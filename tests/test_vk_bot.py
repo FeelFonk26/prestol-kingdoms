@@ -4,6 +4,13 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from services import vk_bot
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+from core.database import Base
+from database.models import user, base, army, market, battle, group, platform_identity
+from services.chat_onboarding import (
+    create_from_chat, issue_link_from_chat, stage_link_from_chat,
+    confirm_staged_link_from_chat, entry_state,
+)
 
 
 class VKBotTests(unittest.IsolatedAsyncioTestCase):
@@ -47,3 +54,78 @@ class VKBotTests(unittest.IsolatedAsyncioTestCase):
                     await vk_bot.handle_message(None, {
                         "from_id": 123, "peer_id": 123, "text": command})
                     call.assert_awaited_once()
+
+
+class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.sessions = async_sessionmaker(
+            self.engine, expire_on_commit=False, autoflush=False
+        )
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def action(self, label, identifier=123, event_id=10):
+        event = {"from_id": identifier, "peer_id": identifier,
+                 "id": event_id, "text": label}
+        with patch.object(vk_bot.settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(vk_bot, "AsyncSessionLocal", self.sessions), \
+             patch.object(vk_bot, "vk_call", new_callable=AsyncMock) as send:
+            await vk_bot.handle_message(None, event)
+            if send.await_count:
+                return send.await_args.kwargs
+        return None
+
+    async def test_vk_start_has_two_choices_and_creates_nothing(self):
+        response = await self.action("Начать")
+        self.assertIn("ПРЕСТОЛ", response["message"])
+        buttons = json.loads(response["keyboard"])["buttons"]
+        self.assertEqual(buttons[0][0]["action"]["label"], vk_bot.VK_CREATE)
+        self.assertEqual(buttons[1][0]["action"]["label"], vk_bot.VK_EXISTING)
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
+        self.assertIsNone(await self.action("Как-то другое сообщение"))
+
+    async def test_vk_create_then_link_to_telegram_without_second_hero(self):
+        self.assertIn("Персонаж готов", (await self.action(vk_bot.VK_CREATE))["message"])
+        menu = await self.action("Начать", event_id=11)
+        self.assertIn("С возвращением", menu["message"])
+        response = await self.action(vk_bot.VK_LINK_TG, event_id=12)
+        buttons = json.loads(response["keyboard"])["buttons"]
+        link = buttons[0][0]["action"]["link"]
+        self.assertTrue(link.startswith("https://t.me/" + vk_bot.settings.BOT_USERNAME
+                                        + "?start=bind_"))
+        token = link.split("bind_", 1)[1]
+        self.assertEqual(len(token), 43)
+        async with self.sessions() as db, db.begin():
+            vk = await entry_state(db, "vk", 123)
+            await stage_link_from_chat(db, token, "telegram", 234)
+            await confirm_staged_link_from_chat(db, "telegram", 234)
+            tg = await entry_state(db, "telegram", 234)
+            self.assertEqual(vk.account_id, tg.account_id)
+
+    async def test_telegram_hero_code_confirmed_in_vk(self):
+        async with self.sessions() as db, db.begin():
+            src = await create_from_chat(db, "telegram", 234)
+            token, target = await issue_link_from_chat(db, "telegram", 234)
+            self.assertEqual(target, "vk")
+        self.assertIn("Уже играешь", (await self.action(vk_bot.VK_EXISTING))["message"])
+        self.assertIn("Персонаж найден", (await self.action(token, event_id=12))["message"])
+        done = await self.action(vk_bot.VK_CONFIRM, event_id=13)
+        self.assertIn("Аккаунты связаны", done["message"])
+        async with self.sessions() as db:
+            vk = await entry_state(db, "vk", 123)
+            self.assertEqual(vk.account_id, src.account_id)
+
+    async def test_vk_code_confirmation_does_not_replace_existing_character(self):
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 234)
+            await create_from_chat(db, "vk", 123)
+            token, _ = await issue_link_from_chat(db, "telegram", 234)
+        failed = await self.action(token)
+        self.assertIn("два персонажа", failed["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).status, "ready")

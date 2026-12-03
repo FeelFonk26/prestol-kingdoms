@@ -138,11 +138,13 @@ def check():
     return auth, counts, match[0][0]
 
 
-def http_check(url, expected):
+def http_check(url, expected, *, contains=None):
     try:
         with urlopen(url, timeout=8) as response:
             if response.status != expected:
                 raise RuntimeError(f"HTTP {url} expected {expected}, got {response.status}")
+            if contains is not None and contains not in response.read(65536):
+                raise RuntimeError("HTTP returned unexpected content on protected route")
     except URLError as error:
         if getattr(error, "code", None) == expected:
             return
@@ -151,6 +153,7 @@ def http_check(url, expected):
 
 def install():
     auth, counts, nginx_path = check()
+    http_check("https://" + DOMAIN + "/api/health", 200)
     print("Preflight passed: services active, snapshot verified, 8099 free, "
           "PostgreSQL ready, nginx site detected.")
     print("Snapshot counts: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
@@ -213,7 +216,7 @@ def install():
     run(["systemctl", "start", "prestol-platform-api.service"])
     for _ in range(10):
         try:
-            http_check("http://127.0.0.1:8099/pilot/game", 200)
+            http_check("http://127.0.0.1:8099/pilot/game", 200, contains=b'src="shared-game.js"')
             http_check("http://127.0.0.1:8099/pilot/style.css", 200)
             break
         except (URLError, RuntimeError):
@@ -240,7 +243,9 @@ def install():
         run(["nginx", "-t"])
         run(["systemctl", "reload", "nginx"])
         raise
-    http_check("https://" + DOMAIN + "/pilot/game", 200)
+    http_check("https://" + DOMAIN + "/api/health", 200)
+    http_check("https://" + DOMAIN + "/pilot/game", 200,
+               contains=b'src="shared-game.js"')
     print("Pilot staged successfully: https://" + DOMAIN + "/pilot/game")
     print("Old prestol and prestol-api services were not restarted. "
           "Pilot DB is a dated snapshot, not live-synchronized.")

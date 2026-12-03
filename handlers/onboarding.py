@@ -24,7 +24,7 @@ from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     EntryState, entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
-    approve_link_from_source, owner_requests, reject_owner_request,
+    approve_link_from_source, owner_requests, reject_owner_request, profile_from_chat,
 )
 from services.platform_accounts import AccountConflict
 
@@ -38,8 +38,8 @@ def keyboard(state: EntryState) -> InlineKeyboardMarkup:
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="👑 Продолжить игру",
                                   web_app=WebAppInfo(url=settings.MINI_APP_URL))],
-            [InlineKeyboardButton(text="🔗 Привязать ВКонтакте",
-                                  callback_data="onb:issue")],
+            [InlineKeyboardButton(text="👤 Профиль", callback_data="onb:profile"),
+             InlineKeyboardButton(text="🔗 Привязать ВК", callback_data="onb:issue")],
             [InlineKeyboardButton(text="Запросы привязки", callback_data="onb:requests")],
         ])
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -160,6 +160,20 @@ async def onboarding_callback(call: CallbackQuery):
             await _reply(call, "✅ <b>Твой персонаж готов!</b>\n\n"
                          f"👑 {html.escape(state.name or 'Воин')}\n"
                          "Королевство доступно для игры.", keyboard(state))
+        elif action == "profile":
+            async with AsyncSessionLocal() as db:
+                profile = await profile_from_chat(db, "telegram", uid)
+            connected_tg = "✅" if profile.telegram_connected else "❌"
+            connected_vk = "✅" if profile.vk_connected else "❌"
+            await _reply(call,
+                f"👤 <b>Профиль: {html.escape(profile.name)}</b>\n\n"
+                f"🪙 Золото: {profile.gold:,}\n💎 Алмазы: {profile.diamonds:,}\n"
+                f"🏰 Крепость: уровень {profile.castle_level}\n⚔️ Войска: {profile.troops:,}\n\n"
+                f"🔗 Telegram {connected_tg} | ВКонтакте {connected_vk}",
+                InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🔗 Привязать ВК", callback_data="onb:issue")],
+                    [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")],
+                ]))
         elif action == "issue":
             async with AsyncSessionLocal() as db, db.begin():
                 token, target = await issue_link_from_chat(db, "telegram", uid)

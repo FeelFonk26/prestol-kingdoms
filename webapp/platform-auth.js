@@ -133,7 +133,9 @@ window.PrestolAuth = (() => {
       // but the backend rejects the incomplete payload.
       return request('action', {...(args || {}), action, request_id}, true, 'player');
     },
-    opponents: () => request('opponents', undefined, true, 'player'),
+    opponents: (after = null) => request('opponents' +
+      (after ? '?after=' + encodeURIComponent(after) : ''),
+      undefined, true, 'player'),
     battleHistory: () => request('battles', undefined, true, 'player'),
     me: () => request('me', undefined, true),
     createLink: () => request('link', {}, true),

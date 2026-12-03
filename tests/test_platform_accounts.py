@@ -94,3 +94,21 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(restored.legacy_telegram_id, 123)
             self.assertEqual((await resolve_account(db, "vk", 456)).id, account_id)
             self.assertEqual((await db.get(user.User, 123)).gold_coins, 4321)
+
+    async def test_shared_character_both_directions(self):
+        from services.platform_accounts import ensure_character
+        from database.crud.user_crud import get_user
+        for source, target, uid, other in (("telegram", "vk", 1001, 2001), ("vk", "telegram", 2002, 1002)):
+            async with self.sessions() as db, db.begin():
+                account = await resolve_account(db, source, uid)
+                key = await ensure_character(db, account, source, uid)
+                player = await get_user(db, key)
+                player.gold_coins = 4321
+                await db.flush()
+                token = await issue_link(db, source, uid, target)
+                self.assertEqual(await consume_link(db, token, target, other), account.id)
+                linked = await resolve_account(db, target, other)
+                self.assertEqual(await ensure_character(db, linked, target, other), key)
+                self.assertEqual((await get_user(db, key)).gold_coins, 4321)
+                self.assertEqual((await get_user(db, key)).army.infantry_count, 10)
+                self.assertEqual((await get_user(db, key)).base.hq_level, 1)

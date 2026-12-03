@@ -24,8 +24,23 @@
 <section style="padding:16px" id="auth-panel">
 <p id="status" role="status" aria-live="polite" style="overflow-wrap:anywhere">Проверяем персонажа…</p>
 <div id="chat-entry" hidden style="padding:12px 0">
-  <p>👑 <strong>Сначала создай или привяжи персонажа в личных сообщениях бота.</strong></p>
-  <p id="chat-guidance">ВКонтакте: сообщество «ПРЕСТОЛ» → Сообщения → Начать. Telegram: @PrestolKingdomsBot → /start.</p>
+  <p>👑 <strong>ПРЕСТОЛ | Война королевств</strong></p>
+  <p>Новый игрок? Создай своего героя. Уже играешь в другом приложении? Привяжи аккаунт, чтобы сохранить прогресс.</p>
+  <div id="entry-choices">
+    <button class="btn btn-gold" id="start-registration" type="button">⚔️ Создать персонажа</button>
+    <button class="btn btn-secondary" id="existing-character" type="button">🔗 У меня уже есть персонаж</button>
+  </div>
+  <div id="registration-form" hidden>
+    <label for="character-name">Как зовут твоего героя?</label>
+    <input id="character-name" name="character-name" type="text" minlength="2" maxlength="24"
+      autocomplete="off" autocapitalize="words" placeholder="Имя персонажа" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px">
+    <p>Если персонаж уже существует в Telegram или ВКонтакте, не создавай нового — сначала привяжи аккаунт.</p>
+    <button class="btn btn-gold" id="registration-preview" type="button">Продолжить</button>
+    <p id="registration-confirm-text" hidden role="status"></p>
+    <button class="btn btn-gold" id="registration-confirm" type="button" hidden>✅ Создать этого героя</button>
+    <button class="btn btn-secondary" id="registration-cancel" type="button">↩️ Назад</button>
+  </div>
+  <p id="chat-guidance" hidden>ВКонтакте: сообщество «ПРЕСТОЛ» → Сообщения → Начать. Telegram: @PrestolKingdomsBot → /start.</p>
   <a class="btn btn-gold" id="chat-link" href="https://t.me/PrestolKingdomsBot" rel="noopener" target="_blank" hidden>📲 Открыть сообщения бота</a>
   <button class="btn btn-secondary" id="retry-auth" type="button">🔄 Я создал или привязал — проверить вход</button>
 </div>

@@ -87,6 +87,11 @@ def nginx_ssl_host(text: str, host: str):
 def check():
     if os.geteuid() != 0:
         raise RuntimeError("root required to provision a separate systemd service")
+    from grp import getgrnam
+    try:
+        getgrnam("prestol")
+    except KeyError:
+        raise RuntimeError("Missing prestol Linux group")
     for app in ("git", "python3", "runuser", "psql", "nginx", "systemctl"):
         if not shutil.which(app):
             raise RuntimeError("Missing executable: " + app)
@@ -176,9 +181,21 @@ def install():
     run(["chown", owner + ":" + owner, str(PILOT)])
     env_git = os.environ.copy()
     env_git["GIT_TERMINAL_PROMPT"] = "0"
-    run(["runuser", "-u", owner, "--", "git", "clone",
-         "--single-branch", "--depth", "1", "--branch", "feat/platform-auth",
-         origin, str(PILOT)], env=env_git)
+    try:
+        run(["runuser", "-u", owner, "--", "git", "clone",
+             "--single-branch", "--depth", "1", "--branch", "feat/platform-auth",
+             origin, str(PILOT)], env=env_git)
+    except subprocess.CalledProcessError:
+        # This is our newly created path, not the live checkout.
+        shutil.rmtree(PILOT)
+        raise
+    expected_commit = os.environ.get("PRESTOL_PILOT_COMMIT")
+    if expected_commit:
+        actual_commit = run(["runuser", "-u", owner, "--", "git",
+                             "-C", str(PILOT), "rev-parse", "HEAD"],
+                            capture=True).stdout.strip()
+        if actual_commit != expected_commit:
+            raise RuntimeError("Pilot code changed since review; refusing to execute")
     run(["python3", "-m", "venv", str(PILOT / ".venv")])
     python = str(PILOT / ".venv/bin/python")
     run([python, "-m", "pip", "install", "-r", str(PILOT / "requirements.txt")])
@@ -199,11 +216,16 @@ def install():
                    "PILOT_DATABASE_URL": url}
     run([python, "-m", "scripts.sqlite_to_postgres_pilot",
          "--source", str(SNAPSHOT), "--copy"], cwd=str(PILOT), env=migrate_env)
-    ENV_OUT.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
     from grp import getgrnam
-    # systemd's User=prestol must be able to traverse the env directory.
-    os.chown(ENV_OUT.parent, 0, getgrnam("prestol").gr_gid)
-    ENV_OUT.parent.chmod(0o750)
+    if not ENV_OUT.parent.exists():
+        ENV_OUT.parent.mkdir(mode=0o750)
+        os.chown(ENV_OUT.parent, 0, getgrnam("prestol").gr_gid)
+    # Never silently change access permissions of a pre-existing secrets directory.
+    directory_stat = ENV_OUT.parent.stat()
+    if (directory_stat.st_uid != 0
+            or directory_stat.st_gid != getgrnam("prestol").gr_gid
+            or not (directory_stat.st_mode & 0o010)):
+        raise RuntimeError("Existing /etc/prestol is not traversable by prestol; refusing chmod/chown")
     vk_app_id = auth.get("VK_APP_ID") or "54935736"
     env_text = (
         "BOT_TOKEN=" + auth["BOT_TOKEN"] + "\n"

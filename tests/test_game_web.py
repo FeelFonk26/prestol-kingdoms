@@ -19,7 +19,7 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
 
     async def test_authenticated_entry_loads_without_legacy_scripts(self):
-        response = await self.client.get("/game")
+        response = await self.client.get("/pilot/game")
         self.assertEqual(response.status, 200)
         html = await response.text()
         self.assertIn('src="platform-auth.js"', html)
@@ -30,7 +30,9 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_scripts_and_components_are_served(self):
         for path in ("/platform-auth.js", "/shared-game.js",
-                     "/style.css", "/components/citadel.html",
+                     "/style.css", "/pilot/style.css", "/pilot/platform-auth.js",
+                     "/pilot/shared-game.js", "/pilot/components/citadel-ru.html",
+                     "/pilot/components/barracks-ru.html", "/components/citadel.html",
                      "/components/barracks.html", "/components/citadel-ru.html",
                      "/components/barracks-ru.html"):
             with self.subTest(path=path):
@@ -38,7 +40,7 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status, 200)
 
     async def test_legacy_client_is_not_published_by_api(self):
-        for path in ("/app.js", "/index.html", "/components/../app.js"):
+        for path in ("/app.js", "/index.html", "/components/../app.js", "/pilot/app.js", "/pilot/index.html"):
             with self.subTest(path=path):
                 response = await self.client.get(path)
                 self.assertIn(response.status, (403, 404))
@@ -56,3 +58,10 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/shared-game.js")
         script = await response.text()
         self.assertIn("components/'+name+'-ru.html", script)
+
+    async def test_pilot_assets_are_separate_from_root(self):
+        for url in ("/pilot/game", "/pilot/style.css", "/pilot/shared-game.js",
+                    "/pilot/assets/coin.png", "/pilot/components/barracks-ru.html"):
+            with self.subTest(url=url):
+                response = await self.client.get(url)
+                self.assertEqual(response.status, 200)

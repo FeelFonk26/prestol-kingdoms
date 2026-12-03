@@ -17,6 +17,10 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from core.database import Base
 from database.models import user, base, army, market, battle, group, platform_identity
 from services import auth_api
+from services.chat_onboarding import (
+    create_from_chat, issue_link_from_chat, stage_link_from_chat,
+    confirm_staged_link_from_chat,
+)
 
 
 def tg_signed(uid):
@@ -77,14 +81,18 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
         return await response.json()
 
     async def test_vk_action_visible_in_tg_and_receipt_replayed_across_platforms(self):
+        # Both chat apps identify their sender server-side before registration.
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", self.tg_uid)
+            code, target = await issue_link_from_chat(db, "telegram", self.tg_uid)
+            self.assertEqual(target, "vk")
+            await stage_link_from_chat(db, code, "vk", self.vk_uid)
+            await confirm_staged_link_from_chat(db, "vk", self.vk_uid)
         status, first = await self.call("/api/auth/telegram",
                                         {"initData": tg_signed(self.tg_uid)})
         self.assertEqual(status, 200)
-        status, link = await self.call("/api/auth/link", {}, first["token"])
-        self.assertEqual(status, 200)
         status, other = await self.call("/api/auth/vk", {
-            "launch_params": vk_signed(self.vk_uid),
-            "link_token": link["link_token"]})
+            "launch_params": vk_signed(self.vk_uid)})
         self.assertEqual(status, 200)
         self.assertEqual(first["account_id"], other["account_id"])
         request = {"action": "train_troops", "troop_type": "infantry",

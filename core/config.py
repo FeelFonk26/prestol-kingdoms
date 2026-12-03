@@ -9,6 +9,7 @@ class Settings(BaseSettings):
         description="Async database connection string"
     )
     ENVIRONMENT: str = Field(default="development")
+    EXPECTED_WORLD_ID: str = ""  # Generated only after exact cutover verification
     LOG_LEVEL: str = Field(default="INFO")
     MINI_APP_URL: str = Field(default="https://pikobot-app.pages.dev", description="Cloudflare Pages Mini App URL")
     BOT_USERNAME: str = Field(default="Piko_Officialbot", description="Telegram Bot Username")

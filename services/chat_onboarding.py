@@ -148,7 +148,10 @@ async def confirm_staged_link_from_chat(
     A caller must derive platform/ID from the authenticated VK/TG bot update,
     and commit this function and the pending deletion as one transaction.
     """
-    raise ValueError("Source owner approval is required")
+    pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    if not pending or pending.expires_at <= now_utc():
+        raise ValueError("No active request")
+    return EntryState("awaiting_owner")
 
 
 async def approve_link_from_source(db: AsyncSession, source_platform: str, source_id: int,

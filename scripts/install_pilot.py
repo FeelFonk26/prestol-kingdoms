@@ -26,7 +26,7 @@ from urllib.error import URLError
 LIVE = Path("/opt/prestol-kingdoms")
 PILOT = Path("/opt/prestol-platform-pilot")
 SNAPSHOT = Path("/root/prestol-backups/prestol-20261203-095724.sqlite")
-ENV_OUT = Path("/etc/prestol/pilot.env")
+ENV_OUT = Path("/etc/prestol-platform-api.env")
 SYSTEMD = Path("/etc/systemd/system/prestol-platform-api.service")
 SNIPPET = Path("/etc/nginx/snippets/prestol-pilot.conf")
 DOMAIN = "prestolkingdoms.duckdns.org"
@@ -240,15 +240,8 @@ def install():
     run([python, "-m", "scripts.sqlite_to_postgres_pilot",
          "--source", str(SNAPSHOT), "--copy"], cwd=str(PILOT), env=migrate_env)
     from grp import getgrnam
-    if not ENV_OUT.parent.exists():
-        ENV_OUT.parent.mkdir(mode=0o750)
-        os.chown(ENV_OUT.parent, 0, getgrnam("prestol").gr_gid)
-    # Never silently change access permissions of a pre-existing secrets directory.
-    directory_stat = ENV_OUT.parent.stat()
-    if (directory_stat.st_uid != 0
-            or directory_stat.st_gid != getgrnam("prestol").gr_gid
-            or not (directory_stat.st_mode & 0o010)):
-        raise RuntimeError("Existing /etc/prestol is not traversable by prestol; refusing chmod/chown")
+    # Keep pilot credentials in their own /etc file rather than modifying
+    # access control on an existing /etc/prestol directory.
     vk_app_id = auth.get("VK_APP_ID") or "54935736"
     env_text = (
         "BOT_TOKEN=" + auth["BOT_TOKEN"] + "\n"

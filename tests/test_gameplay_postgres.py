@@ -47,3 +47,37 @@ class ConcurrentGameplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(a, b)
         async with self.sessions() as db:
             self.assertEqual((await db.get(user.User, self.uid)).gold_coins, 200)
+
+    async def daily(self, request_id):
+        async with self.sessions() as db, db.begin():
+            return await execute_action(db, self.account, {
+                "request_id": request_id, "action": "claim_daily"})
+
+    async def test_parallel_daily_requests_only_grant_once(self):
+        one, two = await asyncio.wait_for(asyncio.gather(
+            self.daily(str(uuid4())), self.daily(str(uuid4()))), timeout=15)
+        self.assertEqual(sum(x["ok"] for x in (one, two)), 1)
+        self.assertEqual(sorted(x["gold"] for x in (one, two)), [1500, 1500])
+        async with self.sessions() as db:
+            current = await db.get(user.User, self.uid)
+            self.assertEqual(current.gold_coins, 1500)
+
+    async def test_parallel_vip_purchases_do_not_overspend(self):
+        async with self.sessions() as db, db.begin():
+            player = await db.get(user.User, self.uid)
+            player.diamonds = 1100
+
+        async def purchase_vip(request_id):
+            async with self.sessions() as db, db.begin():
+                return await execute_action(db, self.account, {
+                    "request_id": request_id, "action": "buy_vip",
+                    "plan_key": "28d"})
+
+        one, two = await asyncio.wait_for(asyncio.gather(
+            purchase_vip(str(uuid4())), purchase_vip(str(uuid4()))), timeout=15)
+        self.assertEqual(sum(x["ok"] for x in (one, two)), 1)
+        async with self.sessions() as db:
+            player = await db.get(user.User, self.uid)
+            self.assertEqual(player.diamonds, 100)
+            self.assertEqual(player.membership_tier, "VIP")
+            self.assertIsNotNone(player.membership_expires_at)

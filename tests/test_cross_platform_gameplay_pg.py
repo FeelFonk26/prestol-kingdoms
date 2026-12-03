@@ -111,3 +111,46 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replay, purchase)
         self.assertEqual((await self.profile(other["token"]))["army"]["infantry_count"], 20)
         self.assertEqual((await self.profile(first["token"]))["gold"], 800)
+
+    async def test_daily_vip_and_cooldowns_are_shared_between_vk_and_telegram(self):
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", self.tg_uid)
+            code, _ = await issue_link_from_chat(db, "telegram", self.tg_uid)
+            draft = await stage_link_from_chat(db, code, "vk", self.vk_uid)
+            await confirm_staged_link_from_chat(db, "vk", self.vk_uid, draft.request_ref)
+            await approve_link_from_source(db, "telegram", self.tg_uid, self.vk_uid,
+                                           draft.request_ref)
+            player = await db.get(user.User, self.tg_uid)
+            player.diamonds = 400
+        status, tg = await self.call("/api/auth/telegram", {
+            "initData": tg_signed(self.tg_uid)})
+        self.assertEqual(status, 200)
+        status, vk = await self.call("/api/auth/vk", {
+            "launch_params": vk_signed(self.vk_uid)})
+        self.assertEqual(status, 200)
+        self.assertEqual(tg["account_id"], vk["account_id"])
+
+        daily = {"request_id": str(uuid4()), "action": "claim_daily"}
+        status, reward = await self.call("/api/player/action", daily, tg["token"])
+        self.assertEqual((status, reward["ok"], reward["gold"], reward["diamonds"]),
+                         (200, True, 1500, 405))
+        status, denied = await self.call("/api/player/action", {
+            "request_id": str(uuid4()), "action": "claim_daily"}, vk["token"])
+        self.assertEqual((status, denied["ok"], denied["gold"]), (200, False, 1500))
+        status, replay = await self.call("/api/player/action", daily, vk["token"])
+        self.assertEqual((status, replay), (200, reward))
+        self.assertIsNotNone((await self.profile(vk["token"]))["daily_claimed_at"])
+
+        vip = {"request_id": str(uuid4()), "action": "buy_vip",
+               "plan_key": "7d"}
+        status, purchased = await self.call("/api/player/action", vip, vk["token"])
+        self.assertEqual((status, purchased["ok"], purchased["diamonds"]), (200, True, 105))
+        status, duplicated = await self.call("/api/player/action", vip, tg["token"])
+        self.assertEqual((status, duplicated), (200, purchased))
+        first = await self.profile(tg["token"])
+        second = await self.profile(vk["token"])
+        self.assertEqual(first["account_id"], second["account_id"])
+        self.assertEqual(first["gold"], second["gold"])
+        self.assertEqual(first["diamonds"], second["diamonds"])
+        self.assertTrue(first["is_vip"] and second["is_vip"])
+        self.assertEqual(first["membership_expires_at"], second["membership_expires_at"])

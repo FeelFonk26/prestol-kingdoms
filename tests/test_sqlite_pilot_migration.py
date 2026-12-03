@@ -198,7 +198,7 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
         pg = create_async_engine(self.target_url)
         try:
             async with pg.begin() as con:
-                await con.execute(text("INSERT INTO group_settings (chat_id, title, is_active, drops_enabled, total_messages) VALUES (-888, 'unverified', true, true, 1)"))
+                await con.execute(text("INSERT INTO group_settings (chat_id, title, is_active, drops_enabled, total_messages, created_at) VALUES (-888, 'unverified', true, true, 1, '2026-12-03 10:00:00')"))
         finally:
             await pg.dispose()
         with self.assertRaisesRegex(ValueError, "Record count mismatch in group_settings"):
@@ -222,8 +222,8 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "does NOT match"):
                 await validate_world_connection(sessions, str(uuid4()))
             async with engine.connect() as con:
-                stamp = (await con.execute(select(SharedWorldBinding))).scalar_one()
-                self.assertEqual(stamp.source_snapshot_sha256, file_sha256(self.path))
+                stamp = (await con.execute(select(SharedWorldBinding.__table__))).mappings().one()
+                self.assertEqual(stamp["source_snapshot_sha256"], file_sha256(self.path))
         finally:
             await engine.dispose()
         with self.assertRaisesRegex(ValueError, "Record count mismatch|Extra destination records"):

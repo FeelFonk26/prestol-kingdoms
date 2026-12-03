@@ -385,3 +385,40 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
                           (await exact.json())["opponents"]], [target])
         battles = await self.client.get("/api/player/battles", headers=headers)
         self.assertEqual((await battles.json())["battles"], [])
+
+    async def test_rankings_share_registered_characters_without_leaking_ids(self):
+        for uid in (61001, 61002, 61003):
+            await self.create("telegram", uid)
+        async with self.sessions() as db, db.begin():
+            for uid, name, gold, troops, castle in (
+                (61001, "Русский князь", 8000, 15, 2),
+                (61002, "Английский король", 12000, 20, 4),
+                (61003, "Византийский воин", 1000, 80, 1),
+            ):
+                player = await db.get(user.User, uid)
+                player.full_name = name
+                player.gold_coins = gold
+                soldier = await db.get(army.UserArmy, uid)
+                soldier.infantry_count = troops
+                soldier.archer_count = 0
+                fortress = await db.get(base.UserBase, uid)
+                fortress.hq_level = castle
+        response = await self.client.get("/api/player/leaderboard")
+        self.assertEqual(response.status, 401)
+        status, signed = await self.login("telegram", 61001)
+        self.assertEqual(status, 200)
+        headers = {"Authorization": "Bearer " + signed["token"]}
+        response = await self.client.get("/api/player/leaderboard?mode=gold", headers=headers)
+        self.assertEqual(response.status, 200)
+        richest = (await response.json())["players"]
+        self.assertEqual(richest[0]["name"], "Английский король")
+        self.assertEqual(richest[0]["score"], 12000)
+        self.assertEqual(richest[0]["rank"], 1)
+        self.assertNotIn("account_id", richest[0])
+        self.assertNotIn("telegram_id", richest[0])
+        response = await self.client.get("/api/player/leaderboard?mode=army", headers=headers)
+        self.assertEqual((await response.json())["players"][0]["name"], "Византийский воин")
+        response = await self.client.get("/api/player/leaderboard?mode=castle", headers=headers)
+        self.assertEqual((await response.json())["players"][0]["name"], "Английский король")
+        response = await self.client.get("/api/player/leaderboard?mode=invalid", headers=headers)
+        self.assertEqual(response.status, 400)

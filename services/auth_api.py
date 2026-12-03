@@ -22,6 +22,40 @@ def bearer(request):
     return value[7:]
 
 
+
+async def account_status(request):
+    """Check a signed platform launch without creating an account or character.
+
+    Recognized identities can auto-resume. New identities must explicitly choose
+    a fresh character or supply a link code to avoid accidental duplicates.
+    """
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("Invalid request")
+        platform = body.get("platform")
+        if platform == "telegram":
+            if not isinstance(body.get("initData"), str):
+                raise ValueError("Invalid Telegram launch")
+            uid, _, _ = verify_telegram_launch(body["initData"], settings.BOT_TOKEN)
+        elif platform == "vk":
+            if not settings.VK_APP_SECRET or not isinstance(body.get("launch_params"), str):
+                raise ValueError("Invalid VK launch")
+            uid, _, _ = verify_vk_session(
+                body["launch_params"], settings.VK_APP_SECRET, settings.VK_APP_ID
+            )
+        else:
+            raise ValueError("Unknown platform")
+        async with AsyncSessionLocal() as db:
+            identity = await db.get(PlatformIdentity, (platform, uid))
+            return web.json_response({"recognized": identity is not None},
+                                     headers={"Cache-Control": "no-store"})
+    except (ValueError, KeyError, IntegrityError):
+        return web.json_response({"error": "authentication_failed"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+
+
+
 async def telegram_login(request):
     try:
         body = await request.json()
@@ -169,6 +203,7 @@ async def gameplay_action(request):
 def register_auth_routes(app):
     app.router.add_post("/api/player/action", gameplay_action)
     app.router.add_get("/api/player/profile", player_profile)
+    app.router.add_post("/api/auth/status", account_status)
     app.router.add_post("/api/auth/vk", vk_login)
     app.router.add_post("/api/auth/link", create_link)
     app.router.add_post("/api/auth/link/telegram", link_telegram)

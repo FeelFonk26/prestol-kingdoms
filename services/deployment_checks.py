@@ -10,8 +10,14 @@ def validate_deployment(settings):
         return
     if not settings.DATABASE_URL.startswith("postgresql+asyncpg://"):
         raise RuntimeError("Shared-platform gameplay requires PostgreSQL for transaction locking")
-    if not 0 < settings.PORT < 65536:
-        raise RuntimeError("PORT is required when shared platform auth is enabled")
+    bot_only = getattr(settings, "BOT_ONLY", False)
+    if bot_only and getattr(settings, "API_ONLY", False):
+        raise RuntimeError("API_ONLY and BOT_ONLY are mutually exclusive")
+    if bot_only:
+        if settings.PORT != 0:
+            raise RuntimeError("BOT_ONLY must not expose a second HTTP listener")
+    elif not 0 < settings.PORT < 65536:
+        raise RuntimeError("PORT is required when shared platform API is enabled")
     url = urlsplit(settings.MINI_APP_URL)
     if url.scheme != "https" or not url.hostname or url.path not in ("/game", "/pilot/game"):
         raise RuntimeError("MINI_APP_URL must be the public HTTPS address ending in /game")

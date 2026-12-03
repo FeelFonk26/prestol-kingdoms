@@ -2,6 +2,7 @@
 import asyncio
 import json
 import secrets
+import hashlib
 import aiohttp
 from core.config import settings
 from core.logger import logger
@@ -16,6 +17,15 @@ async def vk_call(http, method, **params):
         if "error" in result:
             raise RuntimeError("VK API error " + str(result["error"].get("error_code")))
         return result["response"]
+
+
+def reply_random_id(uid, message):
+    # Stable idempotency key protects against replayed Long Poll events.
+    identifier = message.get("id") or message.get("conversation_message_id")
+    if type(identifier) is int and identifier > 0:
+        digest = hashlib.blake2s(f"{uid}:{identifier}".encode(), digest_size=4).digest()
+        return (int.from_bytes(digest, "big") & 0x7fffffff) or 1
+    return secrets.randbelow(2147483646) + 1
 
 
 async def handle_message(http, message):
@@ -34,7 +44,7 @@ async def handle_message(http, message):
         "link": f"https://vk.com/app{settings.VK_APP_ID}"
     }}]]}
     await vk_call(http, "messages.send", peer_id=uid,
-                  random_id=secrets.randbelow(2147483646)+1,
+                  random_id=reply_random_id(uid, message),
                   message="Добро пожаловать в ПРЕСТОЛ! Открой игру. При входе можно создать персонажа или привязать существующий аккаунт Telegram.",
                   keyboard=json.dumps(keyboard, ensure_ascii=False))
 

@@ -32,9 +32,9 @@ def keyboard(state: EntryState) -> InlineKeyboardMarkup:
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="👑 Продолжить игру",
                                   web_app=WebAppInfo(url=settings.MINI_APP_URL))],
-            [InlineKeyboardButton(text="Запросы привязки", callback_data="onb:requests")],
             [InlineKeyboardButton(text="🔗 Привязать ВКонтакте",
                                   callback_data="onb:issue")],
+            [InlineKeyboardButton(text="Запросы привязки", callback_data="onb:requests")],
         ])
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⚔️ Создать персонажа" if state.status == "new"

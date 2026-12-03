@@ -154,3 +154,57 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first["diamonds"], second["diamonds"])
         self.assertTrue(first["is_vip"] and second["is_vip"])
         self.assertEqual(first["membership_expires_at"], second["membership_expires_at"])
+
+    async def test_raid_in_telegram_replays_in_vk_without_second_loot_or_horns(self):
+        from sqlalchemy import select, func
+        from database.models.battle import BattleLog
+        target_uid = uuid4().int % (2**62) + 1
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", self.tg_uid)
+            code, _ = await issue_link_from_chat(db, "telegram", self.tg_uid)
+            pending = await stage_link_from_chat(db, code, "vk", self.vk_uid)
+            await confirm_staged_link_from_chat(db, "vk", self.vk_uid, pending.request_ref)
+            await approve_link_from_source(db, "telegram", self.tg_uid, self.vk_uid,
+                                           pending.request_ref)
+            other = await create_from_chat(db, "vk", target_uid)
+        status, tg = await self.call("/api/auth/telegram", {
+            "initData": tg_signed(self.tg_uid)})
+        self.assertEqual(status, 200)
+        status, vk = await self.call("/api/auth/vk", {
+            "launch_params": vk_signed(self.vk_uid)})
+        self.assertEqual(status, 200)
+        for token in (tg["token"], vk["token"]):
+            resp = await self.client.get("/api/player/opponents",
+                headers={"Authorization": "Bearer " + token})
+            self.assertEqual(resp.status, 200)
+            data = await resp.json()
+            self.assertIn(other.account_id, [row["account_id"]
+                          for row in data["opponents"]])
+            self.assertNotIn(tg["account_id"], [row["account_id"]
+                             for row in data["opponents"]])
+        action = {"request_id": str(uuid4()), "action": "raid",
+                  "target_account_id": other.account_id}
+        status, battle = await self.call("/api/player/action", action, tg["token"])
+        self.assertEqual(status, 200)
+        self.assertTrue(battle["ok"])
+        self.assertEqual((battle["gold"], battle["raid_horns"]), (950, 2))
+        status, replay = await self.call("/api/player/action", action, vk["token"])
+        self.assertEqual(status, 200)
+        self.assertEqual(replay, battle)
+        for token in (tg["token"], vk["token"]):
+            profile = await self.profile(token)
+            self.assertEqual(profile["gold"], 950)
+            self.assertEqual(profile["raid_horns"], 2)
+            resp = await self.client.get("/api/player/battles",
+                headers={"Authorization": "Bearer " + token})
+            self.assertEqual(resp.status, 200)
+            rows = (await resp.json())["battles"]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["role"], "attacker")
+            self.assertFalse(rows[0]["victory"])
+        async with self.sessions() as db:
+            total = (await db.execute(select(func.count()).select_from(BattleLog)
+                     .where(BattleLog.attacker_id == self.tg_uid))).scalar_one()
+            self.assertEqual(total, 1)
+            defender = await db.get(user.User, -target_uid)
+            self.assertEqual(defender.gold_coins, 1050)

@@ -276,10 +276,61 @@ function renderRewards() {
   }
 }
 
+function renderRaidStatus() {
+  if (!state) return;
+  const horns = el('raid-horns-status');
+  const charge = el('btn-recharge-horn');
+  if (horns) horns.textContent = '📯 Боевые рога: ' + state.user.raidHorns + ' / 3';
+  if (charge) charge.disabled = state.user.raidHorns >= 3 || state.user.diamonds < 3 || busy;
+}
+
+async function refreshRaids() {
+  const targets = el('raid-targets');
+  const history = el('raid-history');
+  if (!targets || !history || !state) return;
+  // Use textContent and native buttons: other users' names are untrusted data.
+  const [opponents, battles] = await Promise.all([
+    PrestolAuth.opponents(), PrestolAuth.battleHistory()
+  ]);
+  targets.replaceChildren();
+  for (const target of opponents.opponents) {
+    const row = document.createElement('div');
+    row.className = 'infra-row-card';
+    const label = document.createElement('p');
+    label.textContent = '🏰 ' + target.name + ' · крепость ур. ' + target.castle_level
+      + (target.shielded ? ' · щит активен 🛡️' : '');
+    const button = document.createElement('button');
+    button.className = 'btn btn-secondary';
+    button.type = 'button';
+    button.textContent = '⚔️ Напасть (1 📯)';
+    button.disabled = Boolean(target.shielded) || state.user.raidHorns < 1;
+    button.onclick = () => {
+      if (window.confirm('Атаковать крепость «' + target.name
+          + '»? Будет потрачен 1 боевой рог.')) {
+        act('raid', {target_account_id:target.account_id});
+      }
+    };
+    row.append(label, button);
+    targets.append(row);
+  }
+  if (!opponents.opponents.length) targets.textContent = 'Пока нет доступных королевств.';
+  history.replaceChildren();
+  for (const battle of battles.battles) {
+    const row = document.createElement('p');
+    row.textContent = (battle.victory ? '🏆' : '🛡️')
+      + ' ' + battle.attacker + ' → ' + battle.defender
+      + ' · золото: ' + battle.gold_transferred
+      + ' · ' + new Date(battle.occurred_at).toLocaleString('ru-RU');
+    history.append(row);
+  }
+  if (!battles.battles.length) history.textContent = 'История сражений пока пуста.';
+}
+
 async function refresh() {
   const p = await PrestolAuth.profile();
   state = {connectedAccounts:p.connected_accounts || {}, user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip,
       dailyClaimedAt:p.daily_claimed_at?Date.parse(p.daily_claimed_at):null,
+      raidHorns: Number.isInteger(p.raid_horns) ? p.raid_horns : 0,
       vipExpiresAt:p.membership_expires_at?Date.parse(p.membership_expires_at):null},
     base:{...p.base,turret_level:p.base.defense_turret_level,shield_until:Date.parse(p.shield_until)||null,last_collected:Date.parse(p.last_collected_at)||null},
     army:{...p.army,infantry:p.army.infantry_count,archers:p.army.archer_count,siege:p.army.siege_count}};
@@ -296,7 +347,7 @@ async function refresh() {
     linkButton.disabled = Boolean(linked.telegram && linked.vk);
     linkButton.textContent = p.platform === 'vk' ? '🔗 Привязать Telegram' : '🔗 Привязать ВКонтакте';
   }
-  renderUserProfile(); renderCitadel(); renderArmy(); renderRewards(); tick();
+  renderUserProfile(); renderCitadel(); renderArmy(); renderRewards(); renderRaidStatus(); tick();
 }
 async function act(action,args={}) {
   if(busy || refreshing || needsRefresh || !state) return;
@@ -310,9 +361,14 @@ async function act(action,args={}) {
     pending=null;
     needsRefresh=true;
     notice(result.message);
+    if(action === "raid" && el("raid-report")) el("raid-report").textContent = result.message;
     try {
       await refresh();
       needsRefresh=false;
+      if(action === 'raid' || action === 'recharge_horn') {
+        try { await refreshRaids(); }
+        catch (error) { notice('Битва сохранена, но список соперников пока недоступен.'); }
+      }
     } catch (syncError) {
       notice(result.message+' — действие обработано, но данные пока не обновились. Новые покупки временно заблокированы.');
     }
@@ -320,7 +376,7 @@ async function act(action,args={}) {
     if(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) pending=null;
     notice('Не удалось завершить запрос: '+e.message);
   }
-  finally {busy=false;renderRewards();}
+  finally {busy=false;renderRewards();renderRaidStatus();}
 }
 window.recruitTroops=(troop_type,amount)=>act('train_troops',{troop_type,amount});
 
@@ -376,7 +432,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     busy=true;
     try {
       if(!signedIn){await PrestolAuth.login(); signedIn=true;}
-      const parts=await Promise.all(['citadel','barracks','rewards'].map(async name=>{
+      const parts=await Promise.all(['citadel','barracks','rewards','raids'].map(async name=>{
         const r=await fetch('components/'+name+'-ru.html');
         if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
         return r.text();
@@ -394,7 +450,21 @@ document.addEventListener('DOMContentLoaded',()=>{
             act('buy_vip',{plan_key:plan});
         };
       }
+      const rechargeButton = el('btn-recharge-horn');
+      if(rechargeButton) rechargeButton.onclick = () => {
+        if(window.confirm('Восстановить 1 боевой рог за 3 игровых алмаза?'))
+          act('recharge_horn');
+      };
+      const reloadButton = el('btn-reload-opponents');
+      if(reloadButton) reloadButton.onclick = async () => {
+        reloadButton.disabled = true;
+        try { await refreshRaids(); }
+        catch(e) { notice('Не удалось загрузить соперников: ' + e.message); }
+        finally { reloadButton.disabled = false; }
+      };
       await refresh();
+      try { await refreshRaids(); }
+      catch(e) { notice('Королевство открыто, но список рейдов пока недоступен.'); }
       el('login').hidden=true;
       el('chat-entry').hidden=true;
       el('create').hidden=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);

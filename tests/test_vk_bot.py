@@ -93,6 +93,16 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
         self.assertIsNone(await self.action("Как-то другое сообщение"))
 
+    async def test_vk_profile_shows_linked_status_and_is_read_only(self):
+        await self.action(vk_bot.VK_CREATE)
+        response = await self.action(vk_bot.VK_PROFILE, event_id=11)
+        self.assertIn("Профиль", response["message"])
+        self.assertIn("Золото", response["message"])
+        self.assertIn("ВКонтакте ✅", response["message"])
+        self.assertIn("Telegram ❌", response["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).status, "ready")
+
     async def test_vk_create_then_link_to_telegram_without_second_hero(self):
         self.assertIn("Персонаж готов", (await self.action(vk_bot.VK_CREATE))["message"])
         menu = await self.action("Начать", event_id=11)

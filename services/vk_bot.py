@@ -6,6 +6,8 @@ import hashlib
 import aiohttp
 import re
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
+from database.models.platform_identity import PlatformIdentity
 from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
@@ -108,6 +110,27 @@ async def _send_vk(http, uid, message, text, keyboard):
     )
 
 
+async def notify_telegram_owner(http, source_id: int, target_id: int,
+                                target_name: str, request_ref: str) -> None:
+    """Send an actionable message only to the owner verified in PostgreSQL."""
+    if not settings.BOT_TOKEN:
+        return
+    name = " ".join((target_name or "Игрок ВКонтакте").split())[:64]
+    payload = {
+        "chat_id": source_id,
+        "text": f"🔗 Запрос на привязку\\nВКонтакте: {name}\\n\\nРазрешай только если это твой аккаунт.",
+        "reply_markup": {"inline_keyboard": [[
+            {"text": "✅ Подтвердить связь", "callback_data": f"onb:allow:{target_id}:{request_ref}"},
+            {"text": "❌ Отклонить", "callback_data": f"onb:deny:{target_id}:{request_ref}"},
+        ]]},
+    }
+    async with http.post(f"https://api.telegram.org/bot{settings.BOT_TOKEN}/sendMessage", json=payload) as reply:
+        reply.raise_for_status()
+        response = await reply.json()
+        if not response.get("ok"):
+            raise RuntimeError("Telegram source notification rejected")
+
+
 async def handle_platform_message(http, message, uid, content):
     """All account operations are transactional on a SINGLE shared PostgreSQL.
 
@@ -198,7 +221,18 @@ async def handle_platform_message(http, message, uid, content):
         elif words.startswith(VK_CONFIRM + " "):
             async with AsyncSessionLocal() as db, db.begin():
                 state = await confirm_staged_link_from_chat(db, "vk", uid, words.split()[-1])
-            body = "Запрос отправлен. В исходном боте открой «Запросы привязки»."
+                source = (await db.execute(select(PlatformIdentity).where(
+                    PlatformIdentity.account_id == state.account_id,
+                    PlatformIdentity.platform == "telegram"))).scalar_one()
+                source_id = source.external_id
+            try:
+                info = await vk_call(http, "users.get", user_ids=uid)
+                person = info[0] if isinstance(info, list) and info else {}
+                name = (str(person.get("first_name", "")) + " " + str(person.get("last_name", ""))).strip()
+                await notify_telegram_owner(http, source_id, uid, name, state.request_ref)
+            except Exception as exc:
+                logger.warning("Telegram link approval notification failed: %s", type(exc).__name__)
+            body = "✅ Запрос сохранён. Заверши привязку в исходном боте, подтвердив запрос владельца."
             keyboard = _keyboard(_text_button(VK_MENU))
         elif words == "Запросы привязки":
             async with AsyncSessionLocal() as db:

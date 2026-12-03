@@ -129,9 +129,11 @@ class SharedMarketHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def vk_message(self, uid, content, message_id):
         message = {"from_id": uid, "peer_id": uid, "id": message_id,
                    "text": content}
-        with patch.object(vk_bot.settings, "ENABLE_PLATFORM_AUTH", True), \\
-             patch.object(vk_bot, "AsyncSessionLocal", self.sessions), \\
-             patch.object(vk_bot, "vk_call", new_callable=AsyncMock) as sent:
+        with (
+            patch.object(vk_bot.settings, "ENABLE_PLATFORM_AUTH", True),
+            patch.object(vk_bot, "AsyncSessionLocal", self.sessions),
+            patch.object(vk_bot, "vk_call", new_callable=AsyncMock) as sent,
+        ):
             await vk_bot.handle_message(None, message)
             sent.assert_awaited_once()
             return sent.await_args.kwargs["message"]

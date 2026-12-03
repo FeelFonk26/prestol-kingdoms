@@ -393,13 +393,19 @@ document.addEventListener('DOMContentLoaded',()=>{
     el('chat-link').hidden=!safeChatLink;
     notice('Открой исходный бот для привязки. Не создавай второго героя.');
   };
-  el('registration-cancel').onclick=()=>{
+  el('registration-cancel').onclick=async()=>{
+    if(busy)return;
+    const ref=registrationRef;
     registrationRef=null;
+    if(ref){
+      try{await PrestolAuth.registerCancel(ref);}
+      catch(e){notice(e.message);return;}
+    }
     el('registration-form').hidden=true;
     el('entry-choices').hidden=false;
     el('registration-confirm').hidden=true;
     el('registration-confirm-text').hidden=true;
-    notice('Регистрация не выполнена.');
+    notice('Регистрация отменена, персонаж не создан.');
   };
   el('character-name').addEventListener('input',()=>{
     registrationRef=null;

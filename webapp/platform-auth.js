@@ -31,7 +31,8 @@ window.PrestolAuth = (() => {
       };
       const messages = {
         account_conflict: 'Оба аккаунта уже содержат разных персонажей. Автоматическая привязка без потери прогресса пока недоступна. Ни один персонаж не изменён.',
-        registration_required: 'Сначала создай или восстанови персонажа в личке VK-сообщества либо Telegram-бота.',
+        registration_required: 'Сначала создай персонажа или привяжи существующий аккаунт.',
+        registration_rejected: 'Не удалось создать персонажа. Проверь имя и подтверждение, затем попробуй снова.',
         chat_link_required: 'Для привязки нужно подтвердить персонажа в личных сообщениях второго бота.',
         link_failed: 'Код привязки недействителен, уже использован или истёк. Создайте новый код на исходной платформе.',
         authentication_failed: 'Не удалось подтвердить вход. Закройте приложение и откройте его заново.',
@@ -86,9 +87,43 @@ window.PrestolAuth = (() => {
     account = result.account_id;
     return account;
   }
+
+  async function registrationCredentials() {
+    const tg = window.Telegram?.WebApp;
+    const query = new URLSearchParams(location.search);
+    if (query.has('vk_app_id') && query.has('sign')) {
+      if (!window.vkBridge?.send) throw new Error('ВКонтакте недоступен');
+      await window.vkBridge.send('VKWebAppInit');
+      return {platform:'vk', launch_params:location.search};
+    }
+    if (tg?.initData) {
+      tg.ready();
+      return {platform:'telegram', initData:tg.initData};
+    }
+    throw new Error('Откройте игру через Telegram или ВКонтакте');
+  }
+
+  async function registerPreview(name) {
+    if (typeof name !== 'string') throw new Error('Введи имя персонажа');
+    return request('register/preview', {...await registrationCredentials(), name});
+  }
+
+  async function registerConfirm(reference) {
+    if (typeof reference !== 'string' || !/^[0-9a-f]{24}$/.test(reference)) {
+      throw new Error('Подтверждение устарело, выбери имя снова');
+    }
+    const result = await request('register/confirm', {
+      ...await registrationCredentials(), reference
+    });
+    token = result.token;
+    account = result.account_id;
+    return result;
+  }
   return Object.freeze({
     login,
     status,
+    registerPreview,
+    registerConfirm,
     profile: () => request('profile', undefined, true, 'player'),
     action: (action, args, request_id) => {
       if (!request_id) throw new Error('Необходим идентификатор операции');

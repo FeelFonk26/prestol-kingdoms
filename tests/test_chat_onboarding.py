@@ -16,7 +16,7 @@ from services.chat_onboarding import (
     preview_link_from_chat, confirm_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat,
     cancel_staged_link_from_chat, approve_link_from_source,
-    owner_requests, reject_owner_request,
+    owner_requests, reject_owner_request, profile_from_chat,
 )
 from services.platform_accounts import AccountConflict
 
@@ -270,3 +270,20 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await owner_requests(db, "vk", 501), [])
             with self.assertRaises(ValueError):
                 await approve_link_from_source(db, "vk", 501, 601, second.request_ref)
+
+    async def test_profile_is_identical_after_link_and_does_not_modify_progress(self):
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 777)
+            player = await db.get(user.User, 777)
+            player.gold_coins = 8725
+            before = await profile_from_chat(db, "telegram", 777)
+            self.assertEqual((before.gold, before.telegram_connected, before.vk_connected),
+                             (8725, True, False))
+            code, _ = await issue_link_from_chat(db, "telegram", 777)
+            await link_two_way(db, code, "vk", 888, "telegram", 777)
+            after_tg = await profile_from_chat(db, "telegram", 777)
+            after_vk = await profile_from_chat(db, "vk", 888)
+            self.assertEqual(after_tg, after_vk)
+            self.assertEqual((after_vk.gold, after_vk.troops, after_vk.castle_level),
+                             (8725, 15, 1))
+            self.assertTrue(after_vk.telegram_connected and after_vk.vk_connected)

@@ -53,8 +53,8 @@ async def account_status(request):
                                  and await db.get(User, account.legacy_telegram_id))
             # Existing Telegram heroes from the live SQLite snapshot are
             # eligible for restoration without a duplicate character.
-            legacy = bool(platform == "telegram" and not identity
-                          and await db.get(User, uid))
+            legacy = bool(not identity and await db.get(
+                User, uid if platform == "telegram" else -uid))
             # Only public, server-configured chat destinations are returned.
             # Both Mini Apps send first-time players back to the correct bot.
             chat_url = (
@@ -187,7 +187,11 @@ async def vk_login(request):
                     headers={"Cache-Control": "no-store"}
                 )
             identity = await db.get(PlatformIdentity, ("vk", uid))
-            account = await db.get(PlayerAccount, identity.account_id) if identity else None
+            if identity is None and await db.get(User, -uid) is not None:
+                account = await resolve_account(db, "vk", uid)
+                await ensure_character(db, account, "vk", uid)
+            else:
+                account = await db.get(PlayerAccount, identity.account_id) if identity else None
             if (account is None or account.legacy_telegram_id is None
                     or await db.get(User, account.legacy_telegram_id) is None):
                 return web.json_response(

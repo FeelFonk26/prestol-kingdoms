@@ -14,6 +14,8 @@ from middlewares.auth_check import AuthAndDatabaseMiddleware
 from handlers import register_all_routers
 
 async def start_render_health_server() -> web.AppRunner | None:
+    if settings.ENABLE_PLATFORM_AUTH and settings.BOT_ONLY:
+        return None
     port_str = settings.PORT
     if not port_str:
         if settings.ENABLE_PLATFORM_AUTH:

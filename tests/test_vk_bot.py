@@ -115,7 +115,7 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Уже играешь", (await self.action(vk_bot.VK_EXISTING))["message"])
         self.assertIn("Персонаж найден", (await self.action(token, event_id=12))["message"])
         done = await self.action(vk_bot.VK_CONFIRM, event_id=13)
-        self.assertIn("Аккаунты связаны", done["message"])
+        self.assertIn("ВКонтакте связаны", done["message"])
         async with self.sessions() as db:
             vk = await entry_state(db, "vk", 123)
             self.assertEqual(vk.account_id, src.account_id)

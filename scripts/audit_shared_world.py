@@ -89,10 +89,10 @@ async def verify_both_connections(bot: dict, api: dict):
         engine = create_async_engine(role["DATABASE_URL"], pool_pre_ping=True)
         try:
             async with engine.connect() as db:
-                stamp = (await db.execute(select(SharedWorldBinding).where(
+                stamp = (await db.execute(select(SharedWorldBinding.__table__).where(
                     SharedWorldBinding.key == "primary"
-                ))).scalar_one_or_none()
-                if stamp is None or stamp.world_id != expected:
+                ))).mappings().one_or_none()
+                if stamp is None or stamp["world_id"] != expected:
                     raise ValueError("World stamp mismatch: refusing deployment")
                 actual_db = (await db.execute(text("select current_database()"))).scalar_one()
                 if actual_db != target[2]:
@@ -100,7 +100,7 @@ async def verify_both_connections(bot: dict, api: dict):
                 addr = (await db.execute(text(
                     "select inet_server_addr()::text, inet_server_port()"
                 ))).one()
-                results.append((actual_db, tuple(addr), stamp.source_snapshot_sha256))
+                results.append((actual_db, tuple(addr), stamp["source_snapshot_sha256"]))
         finally:
             await engine.dispose()
     if results[0] != results[1]:

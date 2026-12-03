@@ -7,6 +7,8 @@ let refreshing = false;
 let needsRefresh = false;
 let lastShieldMinute = null;
 let issuedLinkCode = null;
+let registrationRef = null;
+let existingChoice = false;
 const el = id => document.getElementById(id);
 function notice(message) { el('status').textContent = message; }
 function renderUserProfile() {
@@ -324,12 +326,13 @@ async function checkAccess(){
     // Keep the link restricted to trusted chat URL schemes and hosts.
     const safe=isVK ? /^https:\/\/vk\.me\/club[1-9][0-9]*$/.test(url||'')
                     : /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(url||'');
-    link.hidden=!safe;
+    link.hidden=!safe || !existingChoice;
+    el('chat-guidance').hidden=!existingChoice;
     if(safe){
       link.href=url;
       link.textContent=isVK?'📲 Открыть сообщения ВКонтакте':'📲 Открыть Telegram-бота';
     }
-    notice('Сначала создай или привяжи персонажа в личных сообщениях бота.');
+    notice('Создай персонажа здесь или привяжи существующего героя.');
   }catch(error){
     el('login').hidden=true;
     el('chat-entry').hidden=false;
@@ -369,8 +372,66 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
     finally{busy=false;}
   };
-  // The bot chat is the only registration surface. Mini App sign-in never
-  // creates a character for a first-time visitor.
+  // Both signed Mini Apps can create characters; never on mere launch.
+  el('start-registration').onclick=()=>{
+    existingChoice=false;
+    registrationRef=null;
+    el('entry-choices').hidden=true;
+    el('registration-form').hidden=false;
+    el('registration-confirm').hidden=true;
+    el('registration-confirm-text').hidden=true;
+    el('chat-guidance').hidden=true;
+    el('chat-link').hidden=true;
+    notice('Введи имя персонажа. Стартовые ресурсы появятся только после подтверждения.');
+  };
+  el('existing-character').onclick=()=>{
+    existingChoice=true;
+    el('chat-guidance').hidden=false;
+    el('chat-link').hidden=!el('chat-link').href;
+    notice('Открой исходный бот для привязки. Не создавай второго героя.');
+  };
+  el('registration-cancel').onclick=()=>{
+    registrationRef=null;
+    el('registration-form').hidden=true;
+    el('entry-choices').hidden=false;
+    el('registration-confirm').hidden=true;
+    el('registration-confirm-text').hidden=true;
+    notice('Регистрация не выполнена.');
+  };
+  el('character-name').addEventListener('input',()=>{
+    registrationRef=null;
+    el('registration-confirm').hidden=true;
+    el('registration-confirm-text').hidden=true;
+  });
+  el('registration-preview').onclick=async()=>{
+    if(busy)return;
+    busy=true;
+    el('registration-preview').disabled=true;
+    try {
+      const proposed=await PrestolAuth.registerPreview(el('character-name').value);
+      registrationRef=proposed.reference;
+      el('registration-confirm-text').textContent='👑 Создать героя «'+proposed.name+'»? Это новый персонаж, не перенос старого прогресса.';
+      el('registration-confirm-text').hidden=false;
+      el('registration-confirm').hidden=false;
+      notice('Подтверди создание или измени имя.');
+    }catch(e){registrationRef=null;notice(e.message);}
+    finally{busy=false;el('registration-preview').disabled=false;}
+  };
+  el('registration-confirm').onclick=async()=>{
+    if(busy||!registrationRef)return;
+    busy=true;
+    el('registration-confirm').disabled=true;
+    try{
+      const created=await PrestolAuth.registerConfirm(registrationRef);
+      registrationRef=null;
+      signedIn=true;
+      el('registration-form').hidden=true;
+      notice('👑 Герой '+created.name+' создан. Добро пожаловать!');
+    }catch(e){notice(e.message);busy=false;el('registration-confirm').disabled=false;return;}
+    busy=false;
+    el('registration-confirm').disabled=false;
+    el('login').click();
+  };
   el('retry-auth').onclick=checkAccess;
   checkAccess();
   el('create').onclick=async()=>{

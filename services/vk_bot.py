@@ -10,7 +10,7 @@ from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
-    approve_link_from_source, owner_requests,
+    approve_link_from_source, owner_requests, reject_owner_request,
 )
 from services.platform_accounts import AccountConflict
 from core.config import settings
@@ -51,8 +51,11 @@ VK_CODE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 VK_REF = re.compile(r"^bind_([A-Za-z0-9_-]{43})$")
 
 
-def _text_button(label, *, color="primary"):
-    return {"action": {"type": "text", "label": label}, "color": color}
+def _text_button(label, *, color="primary", payload=None):
+    action = {"type": "text", "label": label}
+    if payload is not None:
+        action["payload"] = json.dumps(payload)
+    return {"action": action, "color": color}
 
 
 def _url_button(label, url):
@@ -61,7 +64,7 @@ def _url_button(label, url):
 
 def _keyboard(*rows):
     return json.dumps(
-        {"inline": True, "buttons": [[button] for button in rows]},
+        {"inline": True, "buttons": [button if isinstance(button, list) else [button] for button in rows]},
         ensure_ascii=False
     )
 
@@ -111,6 +114,13 @@ async def handle_platform_message(http, message, uid, content):
     Never use this mode with the original live SQLite game still active.
     """
     words = content.strip()
+    try:
+        payload = json.loads(message.get("payload") or "{}")
+        if isinstance(payload, dict) and payload.get("link_action") in ("allow", "deny"):
+            verb = "Разрешить" if payload["link_action"] == "allow" else "Отклонить"
+            words = f"{verb} {payload.get('target')} {payload.get('ref')}"
+    except (ValueError, TypeError):
+        pass
     normal = words.casefold()
     start = {"/start", "start", "начать", "играть", "меню", "помощь", "/help", VK_MENU.casefold()}
     try:
@@ -190,7 +200,12 @@ async def handle_platform_message(http, message, uid, content):
             async with AsyncSessionLocal() as db:
                 requests = await owner_requests(db, "vk", uid)
             body = "Запросы привязки" if requests else "Нет активных запросов."
-            keyboard = _keyboard(*[_text_button(f"Разрешить {target} {ref}") for target, ref in requests[:5]], _text_button(VK_MENU))
+            keyboard = _keyboard(*[[_text_button(f"Разрешить {target}", payload={"link_action":"allow","target":target,"ref":ref}), _text_button("Отклонить", color="negative", payload={"link_action":"deny","target":target,"ref":ref})] for target, ref in requests[:5]], _text_button(VK_MENU))
+        elif re.fullmatch(r"Отклонить [0-9]{1,19} [a-f0-9]{24}", words):
+            async with AsyncSessionLocal() as db, db.begin():
+                await reject_owner_request(db, "vk", uid, int(words.split()[1]), words.split()[2])
+            body = "Привязка отклонена."
+            keyboard = _keyboard(_text_button(VK_MENU))
         elif re.fullmatch(r"Разрешить [0-9]{1,19} [a-f0-9]{24}", words):
             async with AsyncSessionLocal() as db, db.begin():
                 state = await approve_link_from_source(db, "vk", uid, int(words.split()[1]), words.split()[2])

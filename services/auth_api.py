@@ -48,7 +48,14 @@ async def account_status(request):
             raise ValueError("Unknown platform")
         async with AsyncSessionLocal() as db:
             identity = await db.get(PlatformIdentity, (platform, uid))
-            return web.json_response({"recognized": identity is not None},
+            account = await db.get(PlayerAccount, identity.account_id) if identity else None
+            has_character = bool(account and account.legacy_telegram_id is not None
+                                 and await db.get(User, account.legacy_telegram_id))
+            # Existing Telegram heroes from the live SQLite snapshot are
+            # eligible for restoration without a duplicate character.
+            legacy = bool(platform == "telegram" and not identity
+                          and await db.get(User, uid))
+            return web.json_response({"recognized": has_character or legacy},
                                      headers={"Cache-Control": "no-store"})
     except VKAuthError as error:
         # Only a fixed, non-sensitive reason. Never return signed URL or key.
@@ -69,10 +76,26 @@ async def telegram_login(request):
             raise ValueError("Invalid request")
         uid, signature, expiry = verify_telegram_launch(body["initData"], settings.BOT_TOKEN)
         async with AsyncSessionLocal() as db, db.begin():
+            identity = await db.get(PlatformIdentity, ("telegram", uid))
+            if identity is None:
+                # A player from pre-migration Telegram is not a new signup.
+                # Reattach the already-existing character, without any bonus.
+                if await db.get(User, uid) is None:
+                    return web.json_response(
+                        {"error": "registration_required"}, status=409,
+                        headers={"Cache-Control": "no-store"}
+                    )
+                account = await resolve_account(db, "telegram", uid)
+            else:
+                account = await db.get(PlayerAccount, identity.account_id)
+            if (account is None or account.legacy_telegram_id is None
+                    or await db.get(User, account.legacy_telegram_id) is None):
+                return web.json_response(
+                    {"error": "registration_required"}, status=409,
+                    headers={"Cache-Control": "no-store"}
+                )
             await claim_verified_auth(db, "telegram", signature,
                 datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
-            account = await resolve_account(db, "telegram", uid)
-            await ensure_character(db, account, "telegram", uid)
             token = await issue_session(db, "telegram", uid)
             account_id = account.id
     except (ValueError, IntegrityError):
@@ -148,13 +171,22 @@ async def vk_login(request):
         uid, signature, expiry = verify_vk_session(
             body["launch_params"], secret, settings.VK_APP_ID)
         async with AsyncSessionLocal() as db, db.begin():
+            if "link_token" in body:
+                return web.json_response(
+                    {"error": "chat_link_required"}, status=409,
+                    headers={"Cache-Control": "no-store"}
+                )
+            identity = await db.get(PlatformIdentity, ("vk", uid))
+            account = await db.get(PlayerAccount, identity.account_id) if identity else None
+            if (account is None or account.legacy_telegram_id is None
+                    or await db.get(User, account.legacy_telegram_id) is None):
+                return web.json_response(
+                    {"error": "registration_required"}, status=409,
+                    headers={"Cache-Control": "no-store"}
+                )
             await claim_verified_auth(db, "vk", signature,
                 datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
-            if "link_token" in body:
-                account_id = await consume_link(db, body["link_token"], "vk", uid)
-            else:
-                account_id = (await resolve_account(db, "vk", uid)).id
-            await ensure_character(db, await db.get(PlayerAccount, account_id), "vk", uid)
+            account_id = account.id
             token = await issue_session(db, "vk", uid)
     except AccountConflict:
         return web.json_response({"error": "account_conflict"}, status=409,

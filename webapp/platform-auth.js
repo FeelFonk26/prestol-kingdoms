@@ -137,6 +137,7 @@ window.PrestolAuth = (() => {
       (after ? '?after=' + encodeURIComponent(after) : ''),
       undefined, true, 'player'),
     battleHistory: () => request('battles', undefined, true, 'player'),
+    leaderboard: (mode = "gold") => request("leaderboard?mode=" + encodeURIComponent(mode), undefined, true, "player"),
     me: () => request('me', undefined, true),
     createLink: () => request('link', {}, true),
     logout: async () => {

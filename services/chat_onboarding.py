@@ -1,0 +1,125 @@
+"""Shared chat-first onboarding core for trusted VK/TG *bot update* handlers.
+
+No account is created by entry_state(). The caller authenticates the sender
+from VK community Long Poll or Telegram updates, and owns the DB transaction.
+This module is additive until the bots are safely switched to one PostgreSQL.
+"""
+from dataclasses import dataclass
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from database.models.platform_identity import (
+    PlayerAccount, PlatformIdentity, LinkChallenge,
+)
+from database.models.user import User
+from database.crud.user_crud import get_user
+from services.platform_accounts import (
+    validate_identity, resolve_account, ensure_character,
+    issue_link, consume_link, digest, now_utc, AccountConflict,
+)
+
+
+@dataclass(frozen=True)
+class EntryState:
+    status: str  # new | legacy | ready | incomplete
+    name: str | None = None
+    account_id: str | None = None
+
+
+async def entry_state(db: AsyncSession, platform: str, sender_id: int) -> EntryState:
+    """Read-only welcome screen lookup. Called on /start or VK «Начать»."""
+    validate_identity(platform, sender_id)
+    identity = await db.get(PlatformIdentity, (platform, sender_id))
+    if identity:
+        account = await db.get(PlayerAccount, identity.account_id)
+        if account is None:
+            raise ValueError("Broken account identity")
+        if account.legacy_telegram_id is not None:
+            player = await get_user(db, account.legacy_telegram_id)
+            if player:
+                return EntryState("ready", player.full_name, account.id)
+        return EntryState("incomplete", account_id=account.id)
+    # Legacy chat participants must retain their historical hero and resources.
+    legacy_key = sender_id if platform == "telegram" else -sender_id
+    legacy_user = await db.get(User, legacy_key)
+    if legacy_user:
+        return EntryState("legacy", legacy_user.full_name)
+    return EntryState("new")
+
+
+async def create_from_chat(
+    db: AsyncSession, platform: str, sender_id: int
+) -> EntryState:
+    """Only call after explicit create/continue confirmation in a private chat."""
+    initial = await entry_state(db, platform, sender_id)
+    if initial.status == "ready":
+        return initial
+    if initial.status == "incomplete":
+        raise ValueError("Account without a character requires safe recovery")
+    if platform == "vk" and initial.status == "legacy":
+        # Old VK-only hero has no binding record; do not lose/replace it.
+        raise ValueError("Legacy VK character requires manual recovery")
+    account = await resolve_account(db, platform, sender_id)
+    key = await ensure_character(db, account, platform, sender_id)
+    user = await get_user(db, key)
+    if user is None:
+        raise ValueError("Character creation failed")
+    return EntryState("ready", user.full_name, account.id)
+
+
+async def issue_link_from_chat(
+    db: AsyncSession, platform: str, sender_id: int
+) -> tuple[str, str]:
+    """Issue a single-use token only for an existing, verified chat identity."""
+    state = await entry_state(db, platform, sender_id)
+    if state.status != "ready":
+        raise ValueError("Create or restore your character before linking")
+    target = "telegram" if platform == "vk" else "vk"
+    token = await issue_link(db, platform, sender_id, target)
+    return token, target
+
+
+async def preview_link_from_chat(
+    db: AsyncSession, token: str, target_platform: str, target_id: int
+) -> EntryState:
+    """Read-only preview. Must not create target accounts or consume the code."""
+    validate_identity(target_platform, target_id)
+    if not isinstance(token, str) or len(token) != 43:
+        raise ValueError("Invalid link code")
+    challenge = await db.get(LinkChallenge, digest(token))
+    if (challenge is None or challenge.consumed_at is not None
+            or challenge.expires_at <= now_utc()
+            or challenge.target_platform != target_platform):
+        raise ValueError("Invalid or expired link code")
+    linked = await db.get(PlatformIdentity, (target_platform, target_id))
+    if linked:
+        if linked.account_id == challenge.account_id:
+            raise ValueError("Already linked")
+        raise AccountConflict("Target already has a different character")
+    target_legacy = await db.get(User, target_id if target_platform == "telegram" else -target_id)
+    if target_legacy:
+        raise AccountConflict("Existing target character requires manual resolution")
+    account = await db.get(PlayerAccount, challenge.account_id)
+    if account is None or account.legacy_telegram_id is None:
+        raise ValueError("Source account has no character")
+    user = await get_user(db, account.legacy_telegram_id)
+    if user is None:
+        raise ValueError("Source character unavailable")
+    return EntryState("ready", user.full_name, account.id)
+
+
+async def confirm_link_from_chat(
+    db: AsyncSession, token: str, target_platform: str, target_id: int
+) -> EntryState:
+    """Only call after explicit confirmation in *target* platform private chat.
+
+    Caller runs this in one DB transaction; failures must roll it back.
+    """
+    await preview_link_from_chat(db, token, target_platform, target_id)
+    account_id = await consume_link(db, token, target_platform, target_id)
+    account = await db.get(PlayerAccount, account_id)
+    key = await ensure_character(db, account, target_platform, target_id)
+    player = await get_user(db, key)
+    if not player:
+        raise ValueError("Linked player missing")
+    return EntryState("ready", player.full_name, account_id)

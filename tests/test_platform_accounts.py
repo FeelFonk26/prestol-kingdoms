@@ -52,9 +52,13 @@ class AccountTests(unittest.IsolatedAsyncioTestCase):
         expiry = now_utc()+timedelta(minutes=5)
         async with self.sessions() as db, db.begin():
             await claim_verified_auth(db, "telegram", "signature", expiry)
-        with self.assertRaises(IntegrityError):
+        async with self.sessions() as db, db.begin():
+            await claim_verified_auth(db, "telegram", "signature", expiry)
+            count = await db.execute(__import__("sqlalchemy").select(__import__("sqlalchemy").func.count()).select_from(platform_identity.AuthReplay))
+            self.assertEqual(count.scalar_one(), 1)
+        with self.assertRaises(ValueError):
             async with self.sessions() as db, db.begin():
-                await claim_verified_auth(db, "telegram", "signature", expiry)
+                await claim_verified_auth(db, "telegram", "signature", now_utc()-timedelta(seconds=1))
 
     async def test_duplicate_target(self):
         async with self.sessions() as db, db.begin():

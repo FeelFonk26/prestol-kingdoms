@@ -10,7 +10,7 @@ from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
-    approve_link_from_source,
+    approve_link_from_source, owner_requests,
 )
 from services.platform_accounts import AccountConflict
 from core.config import settings
@@ -74,6 +74,7 @@ def _menu(state):
             _keyboard(
                 _url_button("🎮 Продолжить игру", f"https://vk.com/app{settings.VK_APP_ID}"),
                 _text_button(VK_LINK_TG),
+                _text_button("Запросы привязки"),
             )
         )
     if state.status == "legacy":
@@ -129,7 +130,7 @@ async def handle_platform_message(http, message, uid, content):
                 f"👑 {preview.name or 'Воин'}\n\n"
                 "Привязать этого героя из Telegram к текущему ВКонтакте?"
             )
-            keyboard = _keyboard(_text_button(VK_CONFIRM),
+            keyboard = _keyboard(_text_button(f"{VK_CONFIRM} {preview.request_ref}"),
                                  _text_button(VK_CANCEL, color="negative"))
         elif normal in start:
             async with AsyncSessionLocal() as db:
@@ -180,14 +181,19 @@ async def handle_platform_message(http, message, uid, content):
                 _text_button(VK_CONFIRM),
                 _text_button(VK_CANCEL, color="negative"),
             )
-        elif words == VK_CONFIRM:
+        elif words.startswith(VK_CONFIRM + " "):
             async with AsyncSessionLocal() as db, db.begin():
-                state = await confirm_staged_link_from_chat(db, "vk", uid)
-            body = f"Запрос ожидает владельца. В исходном боте отправь /approve {uid}."
+                state = await confirm_staged_link_from_chat(db, "vk", uid, words.split()[-1])
+            body = "Запрос отправлен. В исходном боте открой «Запросы привязки»."
             keyboard = _keyboard(_text_button(VK_MENU))
-        elif re.fullmatch(r"/approve [0-9]{1,19}", words):
+        elif words == "Запросы привязки":
+            async with AsyncSessionLocal() as db:
+                requests = await owner_requests(db, "vk", uid)
+            body = "Запросы привязки" if requests else "Нет активных запросов."
+            keyboard = _keyboard(*[_text_button(f"Разрешить {target} {ref}") for target, ref in requests[:5]], _text_button(VK_MENU))
+        elif re.fullmatch(r"Разрешить [0-9]{1,19} [a-f0-9]{24}", words):
             async with AsyncSessionLocal() as db, db.begin():
-                state = await approve_link_from_source(db, "vk", uid, int(words.split()[1]))
+                state = await approve_link_from_source(db, "vk", uid, int(words.split()[1]), words.split()[2])
             body, keyboard = _menu(state)
             body = "✅ Аккаунты связаны!\n\n" + body
         elif words == VK_CANCEL:

@@ -32,6 +32,25 @@ class BattleResult:
         self.wall_damage = wall_damage
         self.battle_report = battle_report
 
+def peek_raid_horns(user: User) -> tuple[int, int]:
+    """Show regenerated PvP energy without mutating the player on a GET.
+
+    The action-side get_current_raid_horns persists regeneration when it needs
+    to spend energy. The read path must not need a commit or give stale 0/3.
+    """
+    now = datetime.utcnow()
+    horns = user.raid_horns if user.raid_horns is not None else 3
+    if horns >= 3:
+        return 3, 0
+    last_regen = user.last_horn_regen or user.created_at or now
+    elapsed = max(0, (now - last_regen).total_seconds())
+    refreshed = min(3, horns + int(elapsed // (15 * 60)))
+    if refreshed >= 3:
+        return 3, 0
+    remaining = max(1, int((15 * 60) - (elapsed % (15 * 60))))
+    return refreshed, remaining
+
+
 def get_current_raid_horns(user: User) -> tuple[int, int]:
     """Calculate current horns and seconds until next regeneration."""
     now = datetime.utcnow()

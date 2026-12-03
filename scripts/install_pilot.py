@@ -9,6 +9,7 @@ not continuously synchronized with the original SQLite game.
 from __future__ import annotations
 
 import os
+import getpass
 import re
 import secrets
 import shutil
@@ -54,6 +55,31 @@ def source_environment(path: Path):
             value = value[1:-1]
         result[key.strip()] = value
     return result
+
+
+def ensure_vk_secret(auth: dict[str, str]) -> None:
+    """Get the VK Mini App secure key, never via chat, logs, or shell history.
+
+    An existing server config can supply it. Otherwise ask once on the user's
+    interactive SSH terminal with input echo disabled (getpass /dev/tty).
+    """
+    if auth.get("VK_APP_SECRET"):
+        return
+    if not sys.stdin.isatty():
+        raise RuntimeError(
+            "VK_APP_SECRET is missing and installer is not in an interactive SSH terminal"
+        )
+    print(
+        "VK Mini App #54935736 requires its protected Secure Key. "
+        "Open dev.vk.com > your Mini App > Разработка > Ключи доступа > "
+        "Защищённый ключ. Paste the key only at the hidden SSH prompt; "
+        "NEVER send it to ChatGPT.",
+        file=sys.stderr,
+    )
+    secret = getpass.getpass("VK Secure Key (hidden input): ")
+    if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{12,256}", secret):
+        raise RuntimeError("VK Secure Key format is invalid or empty; no changes made")
+    auth["VK_APP_SECRET"] = secret
 
 
 def nginx_ssl_host(text: str, host: str):
@@ -115,11 +141,6 @@ def check():
     auth = source_environment(LIVE / ".env")
     if not auth.get("BOT_TOKEN"):
         raise RuntimeError("Existing BOT_TOKEN absent; no launch possible")
-    if not auth.get("VK_APP_SECRET"):
-        raise RuntimeError(
-            "VK_APP_SECRET is not in the existing .env. It must be configured "
-            "on the VPS before VK sign-in; do not paste it into ChatGPT."
-        )
     db_names = run(["runuser", "-u", "postgres", "--", "psql", "-d", "postgres", "-Atc",
                     "SELECT datname FROM pg_database WHERE datname='" + DATABASE + "'"], capture=True)
     roles = run(["runuser", "-u", "postgres", "--", "psql", "-d", "postgres", "-Atc",
@@ -140,6 +161,8 @@ def check():
             match.append((candidate.resolve(), offset))
     if len(match) != 1:
         raise RuntimeError("Nginx HTTPS site not unambiguously found. No changes were made.")
+    # Prompt for missing VK key only after all other read-only checks pass.
+    ensure_vk_secret(auth)
     return auth, counts, match[0][0]
 
 

@@ -98,7 +98,12 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
                     if platform == "telegram" else
                     {"platform": "vk", "launch_params": vk_launch(uid)})
             status, probe = await self.post("/api/auth/status", body)
-            self.assertEqual((status, probe), (200, {"recognized": False}))
+            self.assertEqual(status, 200)
+            self.assertEqual(probe["recognized"], False)
+            self.assertEqual(probe["platform"], platform)
+            self.assertEqual(probe["chat_url"],
+                             f"https://t.me/{auth_api.settings.BOT_USERNAME}"
+                             if platform == "telegram" else None)
             status, result = await self.login(platform, uid)
             self.assertEqual(status, 409)
             self.assertEqual(result["error"], "registration_required")
@@ -112,7 +117,9 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((count, accounts), (i, i))
             await self.create(platform, uid)
             status, probe = await self.post("/api/auth/status", body)
-            self.assertEqual((status, probe), (200, {"recognized": True}))
+            self.assertEqual(status, 200)
+            self.assertTrue(probe["recognized"])
+            self.assertEqual(probe["platform"], platform)
             status, signed_in = await self.login(platform, uid)
             self.assertEqual(status, 200)
             self.assertEqual((await self.profile(signed_in["token"]))[0], 200)
@@ -201,3 +208,18 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
                 status, result = await self.post("/api/auth/status", body)
                 self.assertEqual(status, 401)
                 self.assertEqual(result["error"], "authentication_failed")
+
+    async def test_vk_chat_url_uses_configured_group_without_registration(self):
+        old_group = auth_api.settings.VK_GROUP_ID
+        try:
+            auth_api.settings.VK_GROUP_ID = 123456
+            status, response = await self.post("/api/auth/status", {
+                "platform": "vk", "launch_params": vk_launch(9876)
+            })
+            self.assertEqual(status, 200)
+            self.assertFalse(response["recognized"])
+            self.assertEqual(response["chat_url"], "https://vk.me/club123456")
+            async with self.sessions() as db:
+                self.assertEqual((await entry_state(db, "vk", 9876)).status, "new")
+        finally:
+            auth_api.settings.VK_GROUP_ID = old_group

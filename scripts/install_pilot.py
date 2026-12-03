@@ -48,7 +48,7 @@ def source_environment(path: Path):
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         key, value = stripped.split("=", 1)
-        if key.strip() not in ("BOT_TOKEN", "VK_APP_SECRET", "VK_APP_ID"):
+        if key.strip() not in ("BOT_TOKEN", "VK_APP_SECRET", "VK_APP_ID", "VK_GROUP_ID"):
             continue
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
@@ -273,7 +273,10 @@ def install():
         "DATABASE_URL=" + url + "\n"
         "BOT_USERNAME=PrestolKingdomsBot\n"
         "VK_APP_ID=" + vk_app_id + "\n"
-        "VK_APP_SECRET=" + auth["VK_APP_SECRET"] + "\n"
+        + ("VK_GROUP_ID=" + auth["VK_GROUP_ID"] + "\n"
+           if auth.get("VK_GROUP_ID", "").isdigit()
+           and int(auth["VK_GROUP_ID"]) > 0 else "")
+        + "VK_APP_SECRET=" + auth["VK_APP_SECRET"] + "\n"
         "ENABLE_PLATFORM_AUTH=true\nAPI_ONLY=true\n"
         "PORT=8099\nAPI_BIND_HOST=127.0.0.1\n"
         "MINI_APP_URL=https://" + DOMAIN + "/pilot/game\n"

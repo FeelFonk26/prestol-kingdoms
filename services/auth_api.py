@@ -55,8 +55,19 @@ async def account_status(request):
             # eligible for restoration without a duplicate character.
             legacy = bool(platform == "telegram" and not identity
                           and await db.get(User, uid))
-            return web.json_response({"recognized": has_character or legacy},
-                                     headers={"Cache-Control": "no-store"})
+            # Only public, server-configured chat destinations are returned.
+            # Both Mini Apps send first-time players back to the correct bot.
+            chat_url = (
+                f"https://t.me/{settings.BOT_USERNAME}"
+                if platform == "telegram" else
+                (f"https://vk.me/club{settings.VK_GROUP_ID}"
+                 if settings.VK_GROUP_ID > 0 else None)
+            )
+            return web.json_response({
+                "recognized": has_character or legacy,
+                "platform": platform,
+                "chat_url": chat_url,
+            }, headers={"Cache-Control": "no-store"})
     except VKAuthError as error:
         # Only a fixed, non-sensitive reason. Never return signed URL or key.
         return web.json_response(

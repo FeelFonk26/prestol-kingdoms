@@ -282,6 +282,51 @@ async function act(action,args={}) {
   finally {busy=false;}
 }
 window.recruitTroops=(troop_type,amount)=>act('train_troops',{troop_type,amount});
+
+// Registration happens ONLY in authenticated bot chats. This status probe
+// never creates a player, and users may re-check after linking without closing
+// the Mini App. Both VK and Telegram use this exact same client.
+let checkingAccess=false;
+async function checkAccess(){
+  if(checkingAccess||busy)return;
+  checkingAccess=true;
+  el('retry-auth').disabled=true;
+  try {
+    const identity=await PrestolAuth.status();
+    if(identity.recognized){
+      el('chat-entry').hidden=true;
+      el('login').hidden=false;
+      notice('Возвращаемся в твоё королевство…');
+      el('login').click();
+      return;
+    }
+    el('login').hidden=true;
+    el('chat-entry').hidden=false;
+    const isVK=identity.platform==='vk';
+    el('chat-guidance').textContent=isVK
+      ? 'Открой сообщения сообщества «ПРЕСТОЛ» во ВКонтакте, нажми «Начать» и выбери создание или привязку.'
+      : 'Открой @PrestolKingdomsBot в Telegram, отправь /start и выбери создание или привязку.';
+    const link=el('chat-link');
+    const url=identity.chat_url;
+    // Keep the link restricted to trusted chat URL schemes and hosts.
+    const safe=isVK ? /^https:\/\/vk\.me\/club[1-9][0-9]*$/.test(url||'')
+                    : /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(url||'');
+    link.hidden=!safe;
+    if(safe){
+      link.href=url;
+      link.textContent=isVK?'📲 Открыть сообщения ВКонтакте':'📲 Открыть Telegram-бота';
+    }
+    notice('Сначала создай или привяжи персонажа в личных сообщениях бота.');
+  }catch(error){
+    el('login').hidden=true;
+    el('chat-entry').hidden=false;
+    el('chat-link').hidden=true;
+    notice(error.message);
+  }finally{
+    checkingAccess=false;
+    el('retry-auth').disabled=false;
+  }
+}
 document.addEventListener('DOMContentLoaded',()=>{
   el('login').onclick=async()=>{
     if(busy)return;
@@ -303,28 +348,18 @@ document.addEventListener('DOMContentLoaded',()=>{
       el('create').hidden=false;
       el('create').disabled=false;
       el('main-content').hidden=false;
+      el('game-nav').hidden=false;
       notice('Вход выполнен');
-    }catch(e){notice(e.message);}
+    }catch(e){
+      el('login').hidden=false;
+      notice(e.message);
+    }
     finally{busy=false;}
   };
   // The bot chat is the only registration surface. Mini App sign-in never
   // creates a character for a first-time visitor.
-  (async () => {
-    try {
-      const identity = await PrestolAuth.status();
-      if (identity.recognized) {
-        notice('Возвращаемся в твоё королевство…');
-        el('login').click();
-      } else {
-        el('login').hidden=true;
-        el('chat-entry').hidden=false;
-        notice('Сначала выбери «Создать персонажа» или «У меня уже есть персонаж» в личных сообщениях бота.');
-      }
-    } catch (error) {
-      el('login').hidden=true;
-      notice(error.message);
-    }
-  })();
+  el('retry-auth').onclick=checkAccess;
+  checkAccess();
   el('create').onclick=async()=>{
     try {
       const result = await PrestolAuth.createLink();

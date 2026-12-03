@@ -67,6 +67,40 @@ async def create_from_chat(
     return EntryState("ready", user.full_name, account.id)
 
 
+@dataclass(frozen=True)
+class ChatProfile:
+    name: str
+    gold: int
+    diamonds: int
+    troops: int
+    castle_level: int
+    telegram_connected: bool
+    vk_connected: bool
+
+
+async def profile_from_chat(db: AsyncSession, platform: str, sender_id: int) -> ChatProfile:
+    """A read-only view of one server character, irrespective of which bot opened it."""
+    state = await entry_state(db, platform, sender_id)
+    if state.status != "ready" or not state.account_id:
+        raise ValueError("A character is required")
+    account = await db.get(PlayerAccount, state.account_id)
+    if account is None or account.legacy_telegram_id is None:
+        raise ValueError("Character unavailable")
+    player = await get_user(db, account.legacy_telegram_id)
+    if player is None:
+        raise ValueError("Character unavailable")
+    identities = set((await db.execute(select(PlatformIdentity.platform).where(
+        PlatformIdentity.account_id == account.id))).scalars().all())
+    troops = (player.army.infantry_count + player.army.archer_count +
+              player.army.siege_count) if player.army else 0
+    return ChatProfile(
+        name=player.full_name or "Воин", gold=player.gold_coins,
+        diamonds=player.diamonds, troops=troops,
+        castle_level=player.base.hq_level if player.base else 0,
+        telegram_connected="telegram" in identities, vk_connected="vk" in identities,
+    )
+
+
 async def issue_link_from_chat(
     db: AsyncSession, platform: str, sender_id: int
 ) -> tuple[str, str]:

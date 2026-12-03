@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch, MagicMock
 from aiogram.types import Message, User as TelegramUser, Chat
 from core.config import settings
 from handlers.start import cmd_start, cmd_help
-from handlers.onboarding import keyboard, welcome, notify_vk_owner
+from handlers.onboarding import keyboard, welcome, notify_vk_owner, HasUnconfirmedRegistration, receive_registration_name
 from services.chat_onboarding import EntryState
 from middlewares import auth_check
 
@@ -114,3 +114,39 @@ class SourceApprovalNotificationTests(unittest.IsolatedAsyncioTestCase):
         reject = json.loads(buttons[0][1]["action"]["payload"])
         self.assertEqual((approve["target"], approve["ref"]), (67890, "f" * 24))
         self.assertEqual((approve["link_action"], reject["link_action"]), ("allow", "deny"))
+
+
+class TelegramNamedRegistrationTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+        from core.database import Base
+        from database.models import user, base, army, market, battle, group, platform_identity
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False, autoflush=False)
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def test_name_text_is_accepted_only_after_explicit_button(self):
+        from services.chat_onboarding import begin_registration, confirm_registration, entry_state
+        lookup = HasUnconfirmedRegistration()
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch("handlers.onboarding.AsyncSessionLocal", self.sessions):
+            self.assertFalse(await lookup(message("Князь Дмитрий")))
+            async with self.sessions() as db, db.begin():
+                ref = await begin_registration(db, "telegram", 123)
+            self.assertTrue(await lookup(message("Князь Дмитрий")))
+            with patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+                await receive_registration_name(message("Князь Дмитрий"))
+            markup = answer.await_args.kwargs["reply_markup"].inline_keyboard
+            confirm = markup[0][0].callback_data.split(":")[-1]
+            self.assertNotEqual(confirm, ref)
+            async with self.sessions() as db:
+                self.assertEqual((await entry_state(db, "telegram", 123)).status, "new")
+            self.assertFalse(await lookup(message("Другое имя")))
+            async with self.sessions() as db, db.begin():
+                result = await confirm_registration(db, "telegram", 123, confirm)
+            self.assertEqual((result.status, result.name), ("ready", "Князь Дмитрий"))
+            self.assertFalse(await lookup(message("Незваный текст")))

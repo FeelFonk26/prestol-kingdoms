@@ -169,6 +169,10 @@ class MigrationPostgresTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_one_step_offline_cutover_preserves_source_and_stamps_target(self):
+        # The new market does not honor unbacked legacy sales. A successful
+        # cutover is only safe after all such old listings have been closed.
+        with sqlite3.connect(self.path) as legacy:
+            legacy.execute("UPDATE market_items SET is_active = 0")
         original = self.path.read_bytes()
         backups = Path(self.temp.name) / "private-copies"
         count = 0

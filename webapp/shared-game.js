@@ -9,6 +9,7 @@ let lastShieldMinute = null;
 let issuedLinkCode = null;
 let registrationRef = null;
 let existingChoice = false;
+let safeChatLink = false;
 const el = id => document.getElementById(id);
 function notice(message) { el('status').textContent = message; }
 function renderUserProfile() {
@@ -326,6 +327,7 @@ async function checkAccess(){
     // Keep the link restricted to trusted chat URL schemes and hosts.
     const safe=isVK ? /^https:\/\/vk\.me\/club[1-9][0-9]*$/.test(url||'')
                     : /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(url||'');
+    safeChatLink = safe;
     link.hidden=!safe || !existingChoice;
     el('chat-guidance').hidden=!existingChoice;
     if(safe){
@@ -337,6 +339,7 @@ async function checkAccess(){
     el('login').hidden=true;
     el('chat-entry').hidden=false;
     el('chat-link').hidden=true;
+    safeChatLink=false;
     notice(error.message);
   }finally{
     checkingAccess=false;
@@ -387,7 +390,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   el('existing-character').onclick=()=>{
     existingChoice=true;
     el('chat-guidance').hidden=false;
-    el('chat-link').hidden=!el('chat-link').href;
+    el('chat-link').hidden=!safeChatLink;
     notice('Открой исходный бот для привязки. Не создавай второго героя.');
   };
   el('registration-cancel').onclick=()=>{

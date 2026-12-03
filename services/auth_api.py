@@ -127,7 +127,7 @@ async def player_profile(request):
             if account is None:
                 raise ValueError("Missing account")
             player = await get_user(db, account.legacy_telegram_id) if account.legacy_telegram_id is not None else None
-            if player is None:
+            if player is None or player.army is None or player.base is None:
                 return web.json_response({"error": "character_not_created"}, status=409,
                                          headers={"Cache-Control": "no-store"})
             return web.json_response({
@@ -137,7 +137,9 @@ async def player_profile(request):
                 "diamonds": player.diamonds,
                 "is_vip": player.is_vip,
                 "army": {k: getattr(player.army, k) for k in ("infantry_count", "archer_count", "siege_count", "barracks_level")},
-                "base": {k: getattr(player.base, k) for k in ("hq_level", "wall_level", "wall_hp", "max_wall_hp", "defense_turret_level", "defense_power", "collector_level")}
+                "base": {k: getattr(player.base, k) for k in ("hq_level", "wall_level", "wall_hp", "max_wall_hp", "defense_turret_level", "defense_power", "collector_level")},
+                "last_collected_at": player.base.last_collected_at.isoformat() + "Z" if player.base.last_collected_at else None,
+                "shield_until": player.base.shield_until.isoformat() + "Z" if player.base.shield_until else None
             }, headers={"Cache-Control": "no-store"})
     except ValueError:
         return web.json_response({"error": "unauthorized"}, status=401)

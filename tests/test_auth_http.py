@@ -93,7 +93,7 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         return await self.post("/api/auth/vk", {"launch_params": vk_launch(uid)})
 
     async def test_mini_app_cannot_register_on_its_own(self):
-        for platform, uid in (("telegram", 1001), ("vk", 2001)):
+        for i, (platform, uid) in enumerate((("telegram", 1001), ("vk", 2001))):
             body = ({"platform": "telegram", "initData": telegram_launch(uid)}
                     if platform == "telegram" else
                     {"platform": "vk", "launch_params": vk_launch(uid)})
@@ -109,21 +109,13 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
                 accounts = (await db.execute(
                     select(func.count()).select_from(platform_identity.PlayerAccount)
                 )).scalar_one()
-                self.assertEqual((count, accounts), (0, 0))
+                self.assertEqual((count, accounts), (i, i))
             await self.create(platform, uid)
             status, probe = await self.post("/api/auth/status", body)
             self.assertEqual((status, probe), (200, {"recognized": True}))
             status, signed_in = await self.login(platform, uid)
             self.assertEqual(status, 200)
             self.assertEqual((await self.profile(signed_in["token"]))[0], 200)
-            # Clear the database for the next subtest's no-account assertion.
-            if platform == "telegram":
-                async with self.sessions() as db, db.begin():
-                    await db.delete(await db.get(platform_identity.PlatformIdentity,
-                                                ("telegram", uid)))
-                    await db.delete(await db.get(platform_identity.PlayerAccount,
-                                                signed_in["account_id"]))
-                    await db.delete(await db.get(user.User, uid))
 
     async def test_telegram_to_vk_shared_character(self):
         chat = await self.create("telegram", 1001)

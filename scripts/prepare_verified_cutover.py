@@ -19,9 +19,38 @@ os.environ.setdefault("BOT_TOKEN", "offline-migrate-only")
 from scripts.make_quiescent_snapshot import (
     create_quiescent_snapshot, require_quiescent_services, _file_state
 )
-from scripts.sqlite_to_postgres_pilot import inspect_source, copy_snapshot
+from scripts.sqlite_to_postgres_pilot import inspect_source, copy_snapshot, connect_readonly
 from scripts.verify_postgres_copy import verify_copy
 from scripts.stamp_verified_world import stamp_verified_world
+
+
+def require_no_unverified_active_listings(snapshot: Path) -> int:
+    """Refuse a cutover that would silently hide older, unescrowed sales.
+
+    Legacy market rows can be archived byte-for-byte, but this release only
+    exposes listings backed by real owned_items + market_escrow records.
+    No automatic minting or escrow inference is possible from a listing alone.
+    """
+    with connect_readonly(snapshot) as db:
+        present = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='market_items'"
+        ).fetchone()
+        if not present:
+            return 0
+        columns = {row["name"] for row in db.execute('PRAGMA table_info("market_items")')}
+        if "is_active" not in columns:
+            raise RuntimeError("Legacy market lacks is_active; reconcile market schema before cutover")
+        active = db.execute(
+            'SELECT COUNT(*) FROM "market_items" WHERE is_active = 1'
+        ).fetchone()[0]
+        if active:
+            raise RuntimeError(
+                f"BLOCKED: {active} active legacy market listings have no verified "
+                "ownership/escrow. Settle or reconcile them against the old live "
+                "service BEFORE taking the final frozen snapshot; never mint items "
+                "from listing text."
+            )
+        return 0
 
 
 async def prepare_verified_cutover(source: Path, target_url: str, backup_dir: Path,
@@ -32,6 +61,7 @@ async def prepare_verified_cutover(source: Path, target_url: str, backup_dir: Pa
     source_state = _file_state(source)
     snapshot = create_quiescent_snapshot(source, backup_dir)
     expected = inspect_source(snapshot)
+    require_no_unverified_active_listings(snapshot)
     # The source must remain frozen until all old clients are switched OFF.
     check_services()
     await copy_snapshot(snapshot, target_url, expected)

@@ -26,6 +26,15 @@ def register_game_routes(app):
     app.router.add_static("/assets/", WEB_ROOT / "assets", show_index=False, follow_symlinks=False)
     app.router.add_static("/components/", WEB_ROOT / "components", show_index=False, follow_symlinks=False)
 
+    # Isolated staging namespace. The existing public Mini App at '/' may
+    # already use /assets and /style.css: a reverse proxy only needs to expose
+    # /pilot/* so the old game remains untouched until the live smoke test.
+    app.router.add_get("/pilot/game", shared_game)
+    for name in required[1:]:
+        app.router.add_get("/pilot/" + name, _file_handler(name))
+    app.router.add_static("/pilot/assets/", WEB_ROOT / "assets", show_index=False, follow_symlinks=False)
+    app.router.add_static("/pilot/components/", WEB_ROOT / "components", show_index=False, follow_symlinks=False)
+
 
 def _file_handler(filename):
     async def serve(request):

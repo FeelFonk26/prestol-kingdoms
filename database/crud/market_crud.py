@@ -1,5 +1,5 @@
 """Ownership-backed marketplace. Legacy listings without escrow are never redeemable."""
-from sqlalchemy import select, desc
+from sqlalchemy import select, desc, update
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, MarketItem
@@ -103,9 +103,7 @@ async def buy_market_item(session: AsyncSession, buyer: User,
             return False, "Недостаточно средств."
         setattr(locked_buyer, field, getattr(locked_buyer, field) - listing.price)
         setattr(locked_seller, field, getattr(locked_seller, field) + listing.price)
-        owned.owner_id = locked_buyer.telegram_id
-        listing.is_active = False
-        await session.delete(escrow)
+        # Conditional transfer also guards against an out-of-band inventory change.\n        transfer = await session.execute(\n            update(OwnedItem).where(\n                OwnedItem.id == escrow.item_id,\n                OwnedItem.owner_id == locked_seller.telegram_id,\n                OwnedItem.item_type == listing.item_type,\n            ).values(owner_id=locked_buyer.telegram_id)\n        )\n        if transfer.rowcount != 1:\n            await session.rollback()\n            return False, "Предмет изменился во время покупки. Попробуйте позже."\n        listing.is_active = False\n        await session.delete(escrow)
         await session.commit()
         return True, "Покупка завершена. Предмет добавлен в инвентарь."
     except Exception:

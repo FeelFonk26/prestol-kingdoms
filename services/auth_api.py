@@ -13,7 +13,7 @@ from database.models.user import User
 from sqlalchemy import select
 from database.crud.user_crud import get_user
 from services.game_sessions import issue_session, authenticate_session, revoke_session
-from services.chat_onboarding import propose_registration, confirm_registration
+from services.chat_onboarding import propose_registration, confirm_registration, cancel_registration
 
 
 def bearer(request):
@@ -141,6 +141,26 @@ async def registration_confirm(request):
     except (ValueError, KeyError, IntegrityError):
         return web.json_response({"error": "registration_rejected"}, status=409,
                                  headers={"Cache-Control": "no-store"})
+
+
+async def registration_cancel(request):
+    """A signed user can revoke only their own pending name and reference."""
+    try:
+        body = await request.json()
+        platform, uid, _, _ = signed_registration_identity(body)
+    except (VKAuthError, ValueError, KeyError, TypeError):
+        return web.json_response({"error": "authentication_failed"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+    try:
+        reference = body.get("reference")
+        if not isinstance(reference, str) or len(reference) != 24:
+            raise ValueError("Invalid confirmation")
+        async with AsyncSessionLocal() as db, db.begin():
+            await cancel_registration(db, platform, uid, reference)
+    except (ValueError, IntegrityError):
+        return web.json_response({"error": "registration_rejected"}, status=409,
+                                 headers={"Cache-Control": "no-store"})
+    return web.Response(status=204, headers={"Cache-Control": "no-store"})
 
 
 async def telegram_login(request):
@@ -330,6 +350,7 @@ def register_auth_routes(app):
     app.router.add_post("/api/auth/status", account_status)
     app.router.add_post("/api/auth/register/preview", registration_preview)
     app.router.add_post("/api/auth/register/confirm", registration_confirm)
+    app.router.add_post("/api/auth/register/cancel", registration_cancel)
     app.router.add_post("/api/auth/vk", vk_login)
     app.router.add_post("/api/auth/link", create_link)
     app.router.add_post("/api/auth/link/telegram", link_telegram)

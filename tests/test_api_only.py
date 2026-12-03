@@ -68,6 +68,26 @@ class ProductionWorldSafetyTests(unittest.IsolatedAsyncioTestCase):
         schema.assert_not_called()
 
 
+class LegacyHealthCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_old_api_health_route_has_same_json_contract(self):
+        import json
+        with patch.object(main.settings, "ENABLE_PLATFORM_AUTH", False), \
+             patch.object(main.settings, "PORT", 8099), \
+             patch.object(main.web, "TCPSite") as site:
+            site.return_value.start = AsyncMock()
+            runner = await main.start_render_health_server()
+            app = runner.app
+            paths = {route.resource.canonical: route for route in app.router.routes()
+                     if route.method == "GET"}
+            self.assertIn("/api/health", paths)
+            response = await paths["/api/health"].handler(None)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(json.loads(response.body), {
+                "status": "ok", "service": "prestol-api"
+            })
+            await runner.cleanup()
+
+
 class APIOnlyModeTests(unittest.IsolatedAsyncioTestCase):
     async def test_pilot_starts_http_only_and_cleans_up(self):
         runner = MagicMock()

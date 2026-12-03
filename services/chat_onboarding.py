@@ -224,11 +224,13 @@ async def approve_link_from_source(db: AsyncSession, source_platform: str, sourc
 
 
 async def cancel_staged_link_from_chat(
-    db: AsyncSession, target_platform: str, target_id: int
+    db: AsyncSession, target_platform: str, target_id: int, request_ref: str
 ) -> None:
-    """Cancel just this target user's pending confirmation."""
+    """Cancel only the exact pending confirmation."""
     validate_identity(target_platform, target_id)
     pending = await db.get(ChatLinkPending, (target_platform, target_id))
+    if pending is None or pending.token_hash[:24] != request_ref:
+        raise ValueError("Request changed")
     marker = await db.get(ChatLinkPending, ("approved_" + target_platform, target_id))
     if marker:
         await db.delete(marker)
@@ -266,4 +268,4 @@ async def reject_owner_request(db: AsyncSession, platform: str, sender_id: int,
     if challenge is None or challenge.consumed_at is not None:
         raise ValueError("Request expired")
     challenge.consumed_at = now_utc()
-    await cancel_staged_link_from_chat(db, target, target_id)
+    await cancel_staged_link_from_chat(db, target, target_id, request_ref)

@@ -84,6 +84,16 @@ async def main() -> None:
     # Bind API routes before exposing a Mini App button in Telegram.
     # A missing port or static file must never leave the bot pointing at a dead UI.
     api_runner = await start_render_health_server()
+    if settings.API_ONLY:
+        # Run separately from the already deployed Telegram and VK bot services.
+        # This process must NEVER call getUpdates or VK Long Poll.
+        logger.info("Prestol pilot API-only mode started (no bot polling)")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            if api_runner is not None:
+                await api_runner.cleanup()
+        return
 
     # 2. Setup Bot & Dispatcher
     bot = Bot(

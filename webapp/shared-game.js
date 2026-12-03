@@ -5,6 +5,8 @@ let pending = null;
 let signedIn = false;
 let refreshing = false;
 let needsRefresh = false;
+let lastShieldMinute = null;
+let issuedLinkCode = null;
 const el = id => document.getElementById(id);
 function notice(message) { el('status').textContent = message; }
 function renderUserProfile() {
@@ -297,7 +299,9 @@ document.addEventListener('DOMContentLoaded',()=>{
         const button=el('btn-'+id);if(button)button.onclick=()=>act(action);
       }
       await refresh();
-      el('login').disabled=true;
+      el('login').hidden=true;
+      el('link').hidden=true;
+      el('link-label').hidden=true;
       el('create').disabled=false;
       el('main-content').hidden=false;
       notice('Вход выполнен');
@@ -320,7 +324,26 @@ document.addEventListener('DOMContentLoaded',()=>{
       notice(error.message);
     }
   })();
-  el('create').onclick=async()=>{try{const r=await PrestolAuth.createLink();notice('Код для '+r.target_platform+': '+r.link_token);}catch(e){notice(e.message);}};
+  el('create').onclick=async()=>{
+    try {
+      const result = await PrestolAuth.createLink();
+      issuedLinkCode = result.link_token;
+      el('link-code').hidden=false;
+      el('link-code').textContent=issuedLinkCode;
+      el('copy-link').hidden=false;
+      notice('Код для '+(result.target_platform==='vk'?'ВКонтакте':'Telegram')+
+        ' действует 5 минут. Открой игру на второй платформе и вставь его перед входом.');
+    } catch (error) { notice(error.message); }
+  };
+  el('copy-link').onclick=async()=>{
+    if(!issuedLinkCode)return;
+    try {
+      await navigator.clipboard.writeText(issuedLinkCode);
+      notice('Код скопирован. Вставь его при первом входе на второй платформе.');
+    } catch (_) {
+      notice('Автокопирование недоступно. Выдели код выше и скопируй вручную.');
+    }
+  };
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
     document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab));
     document.querySelectorAll('[data-tab]').forEach(p=>p.classList.toggle('active',p===b));
@@ -333,7 +356,14 @@ function tick(){
   const amount=Math.floor(minutes*5*state.base.collector_level*(state.user.is_vip?1.5:1));
   if(el('mine-accumulated-num'))el('mine-accumulated-num').textContent=amount.toLocaleString('ru-RU');
   if(el('btn-collect-mine'))el('btn-collect-mine').disabled=minutes<5 && !pending;
-  renderCitadel();
+  // Repaint the full fortress only when the shield's displayed minute changes.
+  // The original once-per-second repaint replaced image elements unnecessarily.
+  const shieldMinute = state.base.shield_until && state.base.shield_until > Date.now()
+    ? Math.ceil((state.base.shield_until - Date.now()) / 60000) : 0;
+  if (shieldMinute !== lastShieldMinute) {
+    lastShieldMinute = shieldMinute;
+    renderCitadel();
+  }
 }
 async function syncVisible(){
   if(!state||busy||refreshing||document.hidden)return;

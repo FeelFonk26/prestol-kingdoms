@@ -47,6 +47,19 @@ class LegacyContractAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing"):
             discover_literal_routes(self.legacy.parent / "does-not-exist.py")
 
+    def test_generic_route_and_unresolved_dynamic_registration_reported(self):
+        self.legacy.write_text(
+            'def mount(app):\\n'
+            '    app.router.add_route("PATCH", "/api/player/custom", patch_handler)\\n'
+            '    app.router.add_get(dynamic_path(), get_handler)\\n'
+            '    app.router.add_view("/api/admin", AdminView)\\n',
+            encoding="utf-8")
+        report = audit_legacy_api(self.legacy, self.new, self.db)
+        self.assertIn(("PATCH", "/api/player/custom"), report["legacy_routes"])
+        self.assertIn(("PATCH", "/api/player/custom"), report["missing_legacy_routes"])
+        self.assertEqual(len(report["legacy_unresolved_route_lines"]), 2)
+        self.assertFalse(report["safe_to_cutover"])
+
     def test_plain_source_is_only_parsed_not_imported(self):
         marker = self.legacy.parent / "must-not-exist"
         self.legacy.write_text(

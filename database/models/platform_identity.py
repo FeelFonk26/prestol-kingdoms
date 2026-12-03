@@ -56,6 +56,20 @@ class GameplayReceipt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
 
 
+class SharedWorldBinding(Base):
+    """Per-database cutover stamp; both production bot and API must verify it.
+
+    This random stamp is written only after a complete verified SQLite import,
+    never by create_all(), bot login, or normal application startup.
+    """
+    __tablename__ = "platform_world_binding"
+
+    key: Mapped[str] = mapped_column(String(16), primary_key=True)
+    world_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True)
+    source_snapshot_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    stamped_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class RegistrationDraft(Base):
     """Short-lived confirmation for an explicit name choice on either platform.
 

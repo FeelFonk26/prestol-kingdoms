@@ -107,3 +107,7 @@ assert.match(sharedHTML,/id="game-nav" hidden/);
 assert.match(sharedJS,/identity.platform==='vk'/);
 assert.match(sharedJS,/el\('retry-auth'\).onclick=checkAccess/);
 assert.match(sharedJS,/PrestolAuth.status\(\)/);
+
+assert.match(sharedHTML,/id="connected-platforms" hidden/);
+assert.match(sharedJS,/connectedAccounts:p.connected_accounts/);
+assert.match(sharedJS,/linked.telegram && linked.vk/);

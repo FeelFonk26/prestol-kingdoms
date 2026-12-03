@@ -41,7 +41,7 @@ def require_no_unverified_active_listings(snapshot: Path) -> int:
         if "is_active" not in columns:
             raise RuntimeError("Legacy market lacks is_active; reconcile market schema before cutover")
         active = db.execute(
-            'SELECT COUNT(*) FROM "market_items" WHERE is_active = 1'
+            'SELECT COUNT(*) FROM "market_items" WHERE is_active IS NULL OR is_active != 0'
         ).fetchone()[0]
         if active:
             raise RuntimeError(

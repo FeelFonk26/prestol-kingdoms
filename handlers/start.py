@@ -49,9 +49,9 @@ async def cmd_start(message: Message, current_user: User):
             )
         ]])
         await message.answer(
-            "👑 <b>ПРЕСТОЛ | Война королевств</b>\\n\\n"
-            "Построй крепость, собери армию и развивай своё королевство.\\n\\n"
-            "Игра доступна во ВКонтакте и Telegram. Прогресс общий после привязки аккаунтов.\\n\\n"
+            "👑 <b>ПРЕСТОЛ | Война королевств</b>\n\n"
+            "Построй крепость, собери армию и развивай своё королевство.\n\n"
+            "Игра доступна во ВКонтакте и Telegram. Прогресс общий после привязки аккаунтов.\n\n"
             "Нажми кнопку, чтобы открыть игру:",
             reply_markup=keyboard,
             parse_mode="HTML",
@@ -105,9 +105,9 @@ async def cb_do_verify_flood(call: CallbackQuery):
 async def cmd_help(message: Message):
     if settings.ENABLE_PLATFORM_AUTH:
         await message.answer(
-            "👑 <b>ПРЕСТОЛ</b>\\n\\n"
-            "Нажми «👑 Играть» в меню Telegram или отправь /start, чтобы открыть игру.\\n"
-            "В Mini App доступны крепость, казармы, шахта и защитный щит.\\n"
+            "👑 <b>ПРЕСТОЛ</b>\n\n"
+            "Нажми «👑 Играть» в меню Telegram или отправь /start, чтобы открыть игру.\n"
+            "В Mini App доступны крепость, казармы, шахта и защитный щит.\n"
             "Код привязки ВК или Telegram действует 5 минут.",
             parse_mode="HTML",
         )

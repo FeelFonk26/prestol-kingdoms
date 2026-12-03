@@ -118,7 +118,7 @@ async def notify_telegram_owner(http, source_id: int, target_id: int,
     name = " ".join((target_name or "Игрок ВКонтакте").split())[:64]
     payload = {
         "chat_id": source_id,
-        "text": f"🔗 Запрос на привязку\\nВКонтакте: {name}\\n\\nРазрешай только если это твой аккаунт.",
+        "text": f"🔗 Запрос на привязку\nВКонтакте: {name}\n\nРазрешай только если это твой аккаунт.",
         "reply_markup": {"inline_keyboard": [[
             {"text": "✅ Подтвердить связь", "callback_data": f"onb:allow:{target_id}:{request_ref}"},
             {"text": "❌ Отклонить", "callback_data": f"onb:deny:{target_id}:{request_ref}"},

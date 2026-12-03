@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from core.database import AsyncSessionLocal
 from core.config import settings
 from services.telegram_auth import verify_telegram_launch
-from services.platform_accounts import resolve_account, claim_verified_auth, consume_link, issue_link, ensure_character
+from services.platform_accounts import resolve_account, claim_verified_auth, consume_link, issue_link, ensure_character, AccountConflict
 from database.models.platform_identity import PlatformIdentity, PlayerAccount
 from database.models.user import User
 from sqlalchemy import select
@@ -88,6 +88,9 @@ async def link_telegram(request):
             account_id = await consume_link(db, body.get("link_token"), "telegram", uid)
             await ensure_character(db, await db.get(PlayerAccount, account_id), "telegram", uid)
             token = await issue_session(db, "telegram", uid)
+    except AccountConflict:
+        return web.json_response({"error": "account_conflict"}, status=409,
+                                 headers={"Cache-Control": "no-store"})
     except (ValueError, IntegrityError):
         return web.json_response({"error": "link_failed"}, status=400)
     return web.json_response({"token": token, "account_id": account_id},
@@ -113,6 +116,9 @@ async def vk_login(request):
                 account_id = (await resolve_account(db, "vk", uid)).id
             await ensure_character(db, await db.get(PlayerAccount, account_id), "vk", uid)
             token = await issue_session(db, "vk", uid)
+    except AccountConflict:
+        return web.json_response({"error": "account_conflict"}, status=409,
+                                 headers={"Cache-Control": "no-store"})
     except (ValueError, IntegrityError, KeyError):
         return web.json_response({"error": "authentication_failed"}, status=401)
     return web.json_response({"token": token, "account_id": account_id},

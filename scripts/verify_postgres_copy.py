@@ -70,7 +70,20 @@ async def verify_copy(source: Path, url: str) -> dict[str, int]:
                             actual = (await pg.execute(
                                 select(func.count()).select_from(table)
                             )).scalar_one()
-                            if actual:
+                            if actual and name == "platform_world_binding":
+                                # The single verified-world stamp is intentional
+                                # migration metadata, not an extra legacy player.
+                                rows = (await pg.execute(select(
+                                    table.c.key, table.c.source_snapshot_sha256
+                                ))).all()
+                                digest = hashlib.sha256()
+                                with open(source, "rb") as frozen:
+                                    for chunk in iter(lambda: frozen.read(1024 * 1024), b""):
+                                        digest.update(chunk)
+                                if (len(rows) != 1 or rows[0].key != "primary"
+                                        or rows[0].source_snapshot_sha256 != digest.hexdigest()):
+                                    raise ValueError("World binding does not match this source snapshot")
+                            elif actual:
                                 raise ValueError("Extra destination records in " + name)
                         continue
                     quoted = '"' + name.replace('"', '""') + '"'

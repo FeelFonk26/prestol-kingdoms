@@ -70,6 +70,9 @@ async function run() {
   await tg.auth.opponents('a'.repeat(36));
   assert.equal(tg.calls[7].url, '/api/player/opponents?after=' + 'a'.repeat(36));
   assert.equal(tg.calls[7].headers.Authorization, 'Bearer server-session');
+  await tg.auth.leaderboard('army');
+  assert.equal(tg.calls[8].url, '/api/player/leaderboard?mode=army');
+  assert.equal(tg.calls[8].headers.Authorization, 'Bearer server-session');
 
   const vk = client('vk');
   await vk.auth.login();
@@ -186,3 +189,8 @@ assert.match(raids,/id="btn-recharge-horn"/);
 
 assert.match(raids,/id="btn-more-opponents"/);
 assert.match(sharedJS,/nextOpponentCursor/);
+
+assert.match(raids,/id="rank-gold"/);
+assert.match(raids,/id="rank-army"/);
+assert.match(raids,/id="rank-castle"/);
+assert.match(sharedJS,/PrestolAuth.leaderboard\(mode\)/);

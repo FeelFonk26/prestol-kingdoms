@@ -253,9 +253,34 @@ function renderArmy() {
 }
 
 
+function renderRewards() {
+  if (!state) return;
+  const daily = el('daily-status');
+  const button = el('btn-daily');
+  const claimed = state.user.dailyClaimedAt;
+  const readyAt = claimed ? claimed + 86400000 : 0;
+  const ready = Date.now() >= readyAt;
+  if (daily) {
+    const mins = ready ? 0 : Math.ceil((readyAt - Date.now()) / 60000);
+    daily.textContent = ready
+      ? '✅ Сундук готов. Забери ежедневную награду!'
+      : '⏳ Следующая награда через ' + Math.floor(mins / 60) + ' ч ' + (mins % 60) + ' мин';
+  }
+  if (button) button.disabled = !ready || busy || Boolean(pending);
+  const vip = el('vip-status');
+  if (vip) {
+    const end = state.user.vipExpiresAt;
+    vip.textContent = state.user.is_vip
+      ? '👑 VIP активен' + (end ? ' до ' + new Date(end).toLocaleString('ru-RU') : '')
+      : 'Обычный игрок · подписка необязательна';
+  }
+}
+
 async function refresh() {
   const p = await PrestolAuth.profile();
-  state = {connectedAccounts:p.connected_accounts || {}, user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip},
+  state = {connectedAccounts:p.connected_accounts || {}, user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip,
+      dailyClaimedAt:p.daily_claimed_at?Date.parse(p.daily_claimed_at):null,
+      vipExpiresAt:p.membership_expires_at?Date.parse(p.membership_expires_at):null},
     base:{...p.base,turret_level:p.base.defense_turret_level,shield_until:Date.parse(p.shield_until)||null,last_collected:Date.parse(p.last_collected_at)||null},
     army:{...p.army,infantry:p.army.infantry_count,archers:p.army.archer_count,siege:p.army.siege_count}};
   const linked = state.connectedAccounts;
@@ -271,7 +296,7 @@ async function refresh() {
     linkButton.disabled = Boolean(linked.telegram && linked.vk);
     linkButton.textContent = p.platform === 'vk' ? '🔗 Привязать Telegram' : '🔗 Привязать ВКонтакте';
   }
-  renderUserProfile(); renderCitadel(); renderArmy(); tick();
+  renderUserProfile(); renderCitadel(); renderArmy(); renderRewards(); tick();
 }
 async function act(action,args={}) {
   if(busy || refreshing || needsRefresh || !state) return;
@@ -295,13 +320,12 @@ async function act(action,args={}) {
     if(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) pending=null;
     notice('Не удалось завершить запрос: '+e.message);
   }
-  finally {busy=false;}
+  finally {busy=false;renderRewards();}
 }
 window.recruitTroops=(troop_type,amount)=>act('train_troops',{troop_type,amount});
 
-// Registration happens ONLY in authenticated bot chats. This status probe
-// never creates a player, and users may re-check after linking without closing
-// the Mini App. Both VK and Telegram use this exact same client.
+// Signed registration is explicit in either Mini App or bot; the status probe
+// never creates a player. VK and Telegram render exactly the same game.
 let checkingAccess=false;
 async function checkAccess(){
   if(checkingAccess||busy)return;
@@ -352,7 +376,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     busy=true;
     try {
       if(!signedIn){await PrestolAuth.login(); signedIn=true;}
-      const parts=await Promise.all(['citadel','barracks'].map(async name=>{
+      const parts=await Promise.all(['citadel','barracks','rewards'].map(async name=>{
         const r=await fetch('components/'+name+'-ru.html');
         if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
         return r.text();
@@ -360,6 +384,15 @@ document.addEventListener('DOMContentLoaded',()=>{
       el('main-content').innerHTML=parts.join('');
       for(const [id,action] of Object.entries({'collect-mine':'collect_mine','upgrade-mine':'upgrade_mine','upgrade-hq':'upgrade_hq','repair-wall':'repair_wall','upgrade-wall':'upgrade_wall','upgrade-turret':'upgrade_turret','activate-shield':'activate_shield','upgrade-barracks':'upgrade_barracks'})){
         const button=el('btn-'+id);if(button)button.onclick=()=>act(action);
+      }
+      const dailyButton = el('btn-daily');
+      if(dailyButton) dailyButton.onclick=()=>act('claim_daily');
+      for(const [id,plan,cost] of [['btn-vip-2d','2d',100],['btn-vip-7d','7d',300],['btn-vip-28d','28d',1000]]){
+        const button=el(id);
+        if(button)button.onclick=()=>{
+          if(window.confirm('Подтвердить покупку VIP за '+cost+' игровых алмазов?'))
+            act('buy_vip',{plan_key:plan});
+        };
       }
       await refresh();
       el('login').hidden=true;

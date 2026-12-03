@@ -199,3 +199,37 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
             actual_horns, _ = get_current_raid_horns(hero)
             self.assertEqual(actual_horns, 2)
             self.assertEqual(hero.raid_horns, 2)
+
+    async def test_victory_moves_not_mints_gold_and_diamonds_once(self):
+        from unittest.mock import patch
+        from sqlalchemy import select, func
+        from database.models.battle import BattleLog
+        async with self.sessions() as db, db.begin():
+            db.add(user.User(telegram_id=-987, full_name="Побеждённый",
+                gold_coins=2000, diamonds=30,
+                army=army.UserArmy(infantry_count=0, archer_count=0, siege_count=0),
+                base=base.UserBase(defense_power=0, wall_hp=0)))
+            await db.flush()
+            target = (await resolve_account(db, "vk", 987)).id
+        body = {"request_id": str(uuid4()), "action": "raid",
+                "target_account_id": target}
+        async with self.sessions() as db, db.begin():
+            with patch("services.battle_engine.random.uniform", side_effect=[1.0, 1.0, .65, .15]), \
+                 patch("services.battle_engine.random.random", return_value=0.0), \
+                 patch("services.battle_engine.random.randint", return_value=2):
+                result = await execute_action(db, self.account, body)
+            self.assertTrue(result["ok"])
+            self.assertTrue(result["victory"])
+            self.assertEqual((result["loot_gold"], result["loot_diamonds"]), (1300, 2))
+            self.assertEqual((result["gold"], result["diamonds"]), (2300, 27))
+            self.assertEqual((await db.get(user.User, -987)).gold_coins, 700)
+            self.assertEqual((await db.get(user.User, -987)).diamonds, 28)
+        async with self.sessions() as db, db.begin():
+            self.assertEqual(await execute_action(db, self.account, body), result)
+            attacker = await db.get(user.User, 123)
+            defender = await db.get(user.User, -987)
+            self.assertEqual(attacker.gold_coins + defender.gold_coins, 3000)
+            self.assertEqual(attacker.diamonds + defender.diamonds, 55)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(BattleLog)
+            )).scalar_one(), 1)

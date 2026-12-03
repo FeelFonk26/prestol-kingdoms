@@ -2,6 +2,8 @@
 let state;
 let busy = false;
 let pending = null;
+let signedIn = false;
+let refreshing = false;
 const el = id => document.getElementById(id);
 function notice(message) { el('status').textContent = message; }
 function renderUserProfile() {
@@ -52,6 +54,7 @@ function renderCitadel() {
     hqPill.innerHTML = `<img src="assets/hq_palace.png" class="clay-badge-mini" alt="HQ" /> HQ LEVEL ${state.base.hq_level}`;
   }
 
+  state.base.shield_active = Boolean(state.base.shield_until && state.base.shield_until > Date.now());
   if (state.base.shield_until) {
     const isStillActive = state.base.shield_until > Date.now();
     state.base.shield_active = isStillActive;
@@ -247,12 +250,12 @@ function renderArmy() {
 async function refresh() {
   const p = await PrestolAuth.profile();
   state = {user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip},
-    base:{...p.base,turret_level:p.base.defense_turret_level,shield_until:Date.parse(p.shield_until)||null},
+    base:{...p.base,turret_level:p.base.defense_turret_level,shield_until:Date.parse(p.shield_until)||null,last_collected:Date.parse(p.last_collected_at)||null},
     army:{...p.army,infantry:p.army.infantry_count,archers:p.army.archer_count,siege:p.army.siege_count}};
-  renderUserProfile(); renderCitadel(); renderArmy();
+  renderUserProfile(); renderCitadel(); renderArmy(); tick();
 }
 async function act(action,args={}) {
-  if(busy || !state) return;
+  if(busy || refreshing || !state) return;
   if(pending && JSON.stringify([action,args]) !== pending.key) {
     notice('Сначала повторите предыдущую операцию.'); return;
   }
@@ -263,7 +266,7 @@ async function act(action,args={}) {
     pending=null;
     notice(result.message);
     await refresh();
-  } catch(e) {notice('Не удалось завершить запрос: '+e.message);}
+  } catch(e) {if(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) pending=null; notice('Не удалось завершить запрос: '+e.message);}
   finally {busy=false;}
 }
 window.recruitTroops=(troop_type,amount)=>act('train_troops',{troop_type,amount});
@@ -272,7 +275,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(busy)return;
     busy=true;
     try {
-      await PrestolAuth.login(el('link').value.trim()||undefined);
+      if(!signedIn){await PrestolAuth.login(el('link').value.trim()||undefined); signedIn=true;}
       el('link').value='';
       const parts=await Promise.all(['citadel','barracks'].map(async name=>{
         const r=await fetch('components/'+name+'.html');
@@ -297,3 +300,21 @@ document.addEventListener('DOMContentLoaded',()=>{
     document.querySelectorAll('[data-tab]').forEach(p=>p.classList.toggle('active',p===b));
   });
 });
+
+function tick(){
+  if(!state)return;
+  const minutes=state.base.last_collected ? Math.max(0,Math.min(480,Math.floor((Date.now()-state.base.last_collected)/60000))) : 0;
+  const amount=Math.floor(minutes*5*state.base.collector_level*(state.user.is_vip?1.5:1));
+  if(el('mine-accumulated-num'))el('mine-accumulated-num').textContent=amount.toLocaleString('ru-RU');
+  if(el('btn-collect-mine'))el('btn-collect-mine').disabled=minutes<5 && !pending;
+  renderCitadel();
+}
+async function syncVisible(){
+  if(!state||busy||refreshing||document.hidden)return;
+  refreshing=true;
+  try{await refresh();}catch(e){notice('Синхронизация недоступна: '+e.message);}
+  finally{refreshing=false;}
+}
+setInterval(tick,1000);
+setInterval(syncVisible,25000);
+document.addEventListener('visibilitychange',syncVisible);

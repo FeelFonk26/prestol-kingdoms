@@ -80,14 +80,23 @@ async def main() -> None:
     from services.deployment_checks import validate_deployment
     validate_deployment(settings)
 
-    # 1. Initialize Database Schema
-    await init_db()
-    if settings.ENABLE_PLATFORM_AUTH and (settings.ENVIRONMENT.lower() == "production" or settings.BOT_ONLY):
-        # Do not open a port, start polling, or even expose Mini App before
-        # checking the cutover-stamped identity on the ACTUAL connected database.
+    # Production must NEVER call create_all() against an unverified world:
+    # an accidental wrong DSN could otherwise create tables in the wrong DB.
+    live_world = settings.ENABLE_PLATFORM_AUTH and (
+        settings.ENVIRONMENT.lower() == "production" or settings.BOT_ONLY
+    )
+    if live_world:
         from core.database import AsyncSessionLocal
-        from services.deployment_checks import validate_world_connection
+        from services.deployment_checks import (
+            validate_world_connection, validate_world_schema
+        )
         await validate_world_connection(AsyncSessionLocal, settings.EXPECTED_WORLD_ID)
+        # A missing game table is an incomplete cutover, not a reason to
+        # quietly generate empty wallets or armies in production.
+        await validate_world_schema(AsyncSessionLocal)
+    else:
+        # Only an isolated development or API-only pilot may create tables.
+        await init_db()
 
     # Bind API routes before exposing a Mini App button in Telegram.
     # A missing port or static file must never leave the bot pointing at a dead UI.

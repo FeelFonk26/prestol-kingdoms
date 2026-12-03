@@ -182,3 +182,20 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
                 {"request_id": str(uuid4()), "action": "recharge_horn"})
             self.assertFalse(again["ok"])
             self.assertEqual((again["diamonds"], again["raid_horns"]), (22, 3))
+
+    async def test_passive_raid_horn_regeneration_is_read_only(self):
+        from datetime import timedelta, datetime
+        from services.battle_engine import peek_raid_horns, get_current_raid_horns
+        async with self.sessions() as db, db.begin():
+            hero = await db.get(user.User, 123)
+            hero.raid_horns = 0
+            hero.last_horn_regen = datetime.utcnow() - timedelta(minutes=31)
+            await db.flush()
+            virtual_horns, remaining = peek_raid_horns(hero)
+            self.assertEqual(virtual_horns, 2)
+            self.assertGreater(remaining, 0)
+            self.assertLessEqual(remaining, 15 * 60)
+            self.assertEqual(hero.raid_horns, 0, "GET profile must not write energy")
+            actual_horns, _ = get_current_raid_horns(hero)
+            self.assertEqual(actual_horns, 2)
+            self.assertEqual(hero.raid_horns, 2)

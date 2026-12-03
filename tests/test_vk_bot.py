@@ -1,7 +1,7 @@
 """VK onboarding should never spam, echo messages, or create player records."""
 import json
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, patch, MagicMock
 
 from services import vk_bot
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
@@ -173,3 +173,27 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Как начнём?", reply["message"])
         async with self.sessions() as db:
             self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
+
+
+class OwnerNotificationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_vk_target_sends_telegram_owner_one_click_approve_and_deny(self):
+        response = MagicMock()
+        response.raise_for_status = MagicMock()
+        response.json = AsyncMock(return_value={"ok": True})
+        context = MagicMock()
+        context.__aenter__ = AsyncMock(return_value=response)
+        context.__aexit__ = AsyncMock(return_value=None)
+        http = MagicMock()
+        http.post.return_value = context
+        await vk_bot.notify_telegram_owner(http, 67890, 12345, "Князь Никита", "a" * 24)
+        http.post.assert_called_once()
+        url = http.post.call_args.args[0]
+        self.assertIn("sendMessage", url)
+        payload = http.post.call_args.kwargs["json"]
+        self.assertEqual(payload["chat_id"], 67890)
+        self.assertIn("Князь Никита", payload["text"])
+        self.assertNotIn("12345", payload["text"])
+        buttons = payload["reply_markup"]["inline_keyboard"][0]
+        self.assertEqual(len(buttons), 2)
+        self.assertEqual(buttons[0]["callback_data"], "onb:allow:12345:" + "a" * 24)
+        self.assertEqual(buttons[1]["callback_data"], "onb:deny:12345:" + "a" * 24)

@@ -107,6 +107,21 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.action("Как-то другое сообщение"))
 
 
+    async def test_vk_leaderboard_matches_canonical_telegram_character(self):
+        await self.create_named()
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 999)
+            player = await db.get(user.User, 999)
+            player.full_name = "Другой герой"
+            player.gold_coins = 99999
+        menu = await self.action(vk_bot.VK_TOP, event_id=901)
+        self.assertIn("Рейтинг королевств", menu["message"])
+        strongest = await self.action(vk_bot.VK_TOP_GOLD, event_id=902)
+        self.assertIn("Другой герой", strongest["message"])
+        self.assertIn("99,999", strongest["message"])
+        self.assertNotIn("telegram_id", strongest["message"])
+        self.assertNotIn("999:", strongest["message"])
+
     async def test_vk_daily_reward_and_vip_share_receipt_economy(self):
         await self.create_named()
         first = await self.action(vk_bot.VK_DAILY, event_id=301)

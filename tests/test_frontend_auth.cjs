@@ -55,6 +55,18 @@ async function run() {
   assert.equal(JSON.parse(tg.calls[2].body).amount, 10);
   assert.equal(tg.calls[2].credentials, 'omit');
   assert.equal(tg.calls[2].cache, 'no-store');
+  await tg.auth.action('buy_vip', {plan_key:'7d'}, 'vip-request-id');
+  assert.deepEqual(JSON.parse(tg.calls[3].body),
+    {plan_key:'7d',action:'buy_vip',request_id:'vip-request-id'});
+  await tg.auth.action('raid', {target_account_id:'opaque-target'}, 'raid-request-id');
+  assert.deepEqual(JSON.parse(tg.calls[4].body),
+    {target_account_id:'opaque-target',action:'raid',request_id:'raid-request-id'});
+  await tg.auth.opponents();
+  assert.equal(tg.calls[5].url, '/api/player/opponents');
+  assert.equal(tg.calls[5].headers.Authorization, 'Bearer server-session');
+  await tg.auth.battleHistory();
+  assert.equal(tg.calls[6].url, '/api/player/battles');
+  assert.equal(tg.calls[6].headers.Authorization, 'Bearer server-session');
 
   const vk = client('vk');
   await vk.auth.login();
@@ -156,3 +168,15 @@ assert.match(rewards,/id="btn-vip-2d"/);
 assert.match(rewards,/id="btn-vip-7d"/);
 assert.match(rewards,/id="btn-vip-28d"/);
 
+
+const raids = fs.readFileSync(path.join(__dirname, '../webapp/components/raids-ru.html'), 'utf8');
+assert.match(sharedHTML,/data-tab="tab-raids"/);
+assert.match(sharedJS,/'raids'\].map/);
+assert.match(sharedJS,/PrestolAuth.opponents\(\)/);
+assert.match(sharedJS,/PrestolAuth.battleHistory\(\)/);
+assert.match(sharedJS,/act\('raid', \{target_account_id:target.account_id\}\)/);
+assert.match(sharedJS,/renderRaidStatus\(\)/);
+assert.match(raids,/id="raid-targets"/);
+assert.match(raids,/id="raid-history"/);
+assert.match(raids,/id="raid-report"/);
+assert.match(raids,/id="btn-recharge-horn"/);

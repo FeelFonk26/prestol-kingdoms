@@ -4,9 +4,7 @@ import json
 import secrets
 import aiohttp
 from core.config import settings
-from core.database import AsyncSessionLocal
 from core.logger import logger
-from services.platform_accounts import resolve_account, ensure_character
 
 
 async def vk_call(http, method, **params):
@@ -24,16 +22,13 @@ async def handle_message(http, message):
     uid = message.get("from_id")
     if type(uid) is not int or uid <= 0 or message.get("peer_id") != uid or message.get("out"):
         return
-    async with AsyncSessionLocal() as db, db.begin():
-        account = await resolve_account(db, "vk", uid)
-        await ensure_character(db, account, "vk", uid)
     keyboard = {"inline": True, "buttons": [[{"action": {
         "type": "open_link", "label": "👑 Играть",
         "link": f"https://vk.com/app{settings.VK_APP_ID}"
     }}]]}
     await vk_call(http, "messages.send", peer_id=uid,
                   random_id=secrets.randbelow(2147483646)+1,
-                  message="Добро пожаловать в ПРЕСТОЛ! Открой игру. Привязка Telegram необязательна.",
+                  message="Добро пожаловать в ПРЕСТОЛ! Открой игру. При входе можно создать персонажа или привязать существующий аккаунт Telegram.",
                   keyboard=json.dumps(keyboard, ensure_ascii=False))
 
 

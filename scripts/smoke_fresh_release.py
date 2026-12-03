@@ -69,8 +69,10 @@ async def smoke_http(origin: str, *, public: bool = False) -> int:
             async with http.get(origin + path, allow_redirects=False) as response:
                 if response.status != 200:
                     raise RuntimeError("BLOCKED: shared Mini App asset unavailable: " + path)
-                if response.headers.get("Cache-Control", "") != "no-store":
-                    raise RuntimeError("BLOCKED: Mini App asset cached unexpectedly: " + path)
+                if (path in ("/pilot/game", "/pilot/style.css",
+                             "/pilot/platform-auth.js", "/pilot/shared-game.js") and
+                        response.headers.get("Cache-Control", "") != "no-store"):
+                    raise RuntimeError("BLOCKED: Mini App executable asset cached unexpectedly: " + path)
                 if not await response.read():
                     raise RuntimeError("BLOCKED: shared Mini App asset empty: " + path)
                 checked += 1

@@ -124,6 +124,7 @@ window.PrestolAuth = (() => {
     status,
     registerPreview,
     registerConfirm,
+    registerCancel: async (reference) => request('register/cancel', {...await registrationCredentials(), reference}),
     profile: () => request('profile', undefined, true, 'player'),
     action: (action, args, request_id) => {
       if (!request_id) throw new Error('Необходим идентификатор операции');

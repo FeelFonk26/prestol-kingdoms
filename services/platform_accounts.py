@@ -32,14 +32,15 @@ def validate_identity(platform: str, external_id: int):
 
 async def resolve_account(session: AsyncSession, platform: str, external_id: int) -> PlayerAccount:
     validate_identity(platform, external_id)
+    legacy_key = external_id if platform == "telegram" else -external_id
     identity = await session.get(PlatformIdentity, (platform, external_id))
     if identity:
         account = await session.get(PlayerAccount, identity.account_id)
-        if platform == "telegram" and account.legacy_telegram_id is None and await session.get(User, external_id):
-            account.legacy_telegram_id = external_id
+        if account.legacy_telegram_id is None and await session.get(User, legacy_key):
+            account.legacy_telegram_id = legacy_key
             await session.flush()
         return account
-    legacy = external_id if platform == "telegram" and await session.get(User, external_id) else None
+    legacy = legacy_key if await session.get(User, legacy_key) else None
     account = PlayerAccount(id=str(uuid4()), legacy_telegram_id=legacy)
     session.add(account)
     await session.flush()
@@ -92,10 +93,11 @@ async def consume_link_from_hash(session: AsyncSession, key: str, platform: str,
     ))).scalar_one_or_none()
     if target is not None and target.external_id != external_id:
         raise ValueError("Target platform already linked")
-    if platform == "telegram" and await session.get(User, external_id):
-        if account.legacy_telegram_id not in (None, external_id):
+    legacy_key = external_id if platform == "telegram" else -external_id
+    if await session.get(User, legacy_key):
+        if account.legacy_telegram_id not in (None, legacy_key):
             raise AccountConflict("Existing character conflict")
-        account.legacy_telegram_id = external_id
+        account.legacy_telegram_id = legacy_key
     result = await session.execute(update(LinkChallenge).where(
         LinkChallenge.token_hash == key, LinkChallenge.consumed_at.is_(None),
         LinkChallenge.expires_at > now, LinkChallenge.target_platform == platform

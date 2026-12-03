@@ -15,8 +15,20 @@ window.PrestolAuth = (() => {
       ...(body === undefined ? {} : {body: JSON.stringify(body)})
     });
     if (!response.ok) {
-      let code;
-      try { code = (await response.json()).error; } catch (_) {}
+      let code, reason;
+      try {
+        const data = await response.json();
+        code = data.error;
+        reason = data.reason;
+      } catch (_) {}
+      const reasons = {
+        vk_signature_invalid: 'Подпись ВК не совпала. Проверьте, что на сервере сохранён именно «Защищённый ключ» этого VK Mini App, а не сервисный ключ. Не присылайте ключ в чат.',
+        vk_app_mismatch: 'ВК запустил приложение с другим ID. Откройте правильное приложение и проверьте его адрес для разработки.',
+        vk_timestamp_missing: 'ВК не передал обязательную метку времени подписанного запуска. Закройте Mini App и откройте его через приложение ВКонтакте.',
+        vk_launch_expired: 'Подписанный запуск ВК устарел. Полностью закройте Mini App и откройте снова по ссылке ВКонтакте.',
+        vk_clock_skew: 'Время VK и сервера слишком различается. Проверьте синхронизацию часов сервера.',
+        vk_launch_invalid: 'ВК передал неполные параметры запуска. Откройте игру непосредственно из приложения ВКонтакте.'
+      };
       const messages = {
         account_conflict: 'Оба аккаунта уже содержат разных персонажей. Автоматическая привязка без потери прогресса пока недоступна. Ни один персонаж не изменён.',
         link_failed: 'Код привязки недействителен, уже использован или истёк. Создайте новый код на исходной платформе.',
@@ -26,9 +38,10 @@ window.PrestolAuth = (() => {
         transaction_backend_required: 'Игровые действия недоступны: сервер базы данных не готов.',
         action_rejected: 'Действие отклонено сервером. Проверьте ресурсы и попробуйте снова.',
       };
-      const error = new Error(messages[code] || 'Ошибка сервера: ' + response.status);
+      const error = new Error(reasons[reason] || messages[code] || 'Ошибка сервера: ' + response.status);
       error.status = response.status;
       error.code = code;
+      error.reason = reason;
       throw error;
     }
     return response.status === 204 ? null : response.json();

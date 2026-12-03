@@ -5,12 +5,15 @@ from VK community Long Poll or Telegram updates, and owns the DB transaction.
 This module is additive until the bots are safely switched to one PostgreSQL.
 """
 from dataclasses import dataclass
+import re
+import secrets
+from datetime import timedelta
 from sqlalchemy import select
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models.platform_identity import (
-    PlayerAccount, PlatformIdentity, LinkChallenge, ChatLinkPending,
+    PlayerAccount, PlatformIdentity, LinkChallenge, ChatLinkPending, RegistrationDraft,
 )
 from database.models.user import User
 from database.crud.user_crud import get_user
@@ -47,6 +50,112 @@ async def entry_state(db: AsyncSession, platform: str, sender_id: int) -> EntryS
     if legacy_user:
         return EntryState("legacy", legacy_user.full_name)
     return EntryState("new")
+
+
+def normalize_character_name(value: str) -> str:
+    """Single validation for chat and Mini Apps; never render untrusted markup."""
+    if not isinstance(value, str):
+        raise ValueError("Введите имя персонажа")
+    value = " ".join(value.strip().split())
+    if not 2 <= len(value) <= 24 or not re.fullmatch(r"[^\\W_][\\w -]{1,23}", value, re.UNICODE):
+        raise ValueError("Имя: 2–24 буквы или цифры; разрешены пробел и дефис")
+    if not any(ch.isalpha() for ch in value):
+        raise ValueError("Имя должно содержать буквы")
+    return value
+
+
+async def _registration_draft(db: AsyncSession, platform: str, sender_id: int):
+    validate_identity(platform, sender_id)
+    return (await db.execute(select(RegistrationDraft).where(
+        RegistrationDraft.platform == platform,
+        RegistrationDraft.external_id == sender_id,
+    ).with_for_update())).scalar_one_or_none()
+
+
+async def begin_registration(db: AsyncSession, platform: str, sender_id: int) -> str:
+    """Bot button: ask for a name without granting a character or currency."""
+    state = await entry_state(db, platform, sender_id)
+    if state.status not in ("new", "incomplete"):
+        raise ValueError("Персонаж уже существует: откройте его или используйте привязку")
+    draft = await _registration_draft(db, platform, sender_id)
+    reference = secrets.token_hex(12)
+    if draft:
+        draft.name = None
+        draft.reference = reference
+        draft.expires_at = now_utc() + timedelta(minutes=10)
+    else:
+        db.add(RegistrationDraft(platform=platform, external_id=sender_id,
+                                 name=None, reference=reference,
+                                 expires_at=now_utc() + timedelta(minutes=10)))
+    await db.flush()
+    return reference
+
+
+async def waiting_for_registration_name(db: AsyncSession, platform: str, sender_id: int) -> bool:
+    """Read-only guard so ordinary chat messages are never treated as names."""
+    validate_identity(platform, sender_id)
+    draft = await db.get(RegistrationDraft, (platform, sender_id))
+    return bool(draft and draft.name is None and draft.expires_at > now_utc())
+
+
+async def propose_registration(db: AsyncSession, platform: str, sender_id: int,
+                               proposed_name: str) -> EntryState:
+    """Stage a chosen name; create NOTHING until a later explicit confirmation.
+
+    Mini Apps can enter directly via a verified signed-launch request. Bot
+    handlers can first call begin_registration to enable natural text input.
+    """
+    name = normalize_character_name(proposed_name)
+    state = await entry_state(db, platform, sender_id)
+    if state.status not in ("new", "incomplete"):
+        raise ValueError("Уже есть персонаж; новый не создаём")
+    draft = await _registration_draft(db, platform, sender_id)
+    reference = secrets.token_hex(12)
+    if draft:
+        draft.name = name
+        draft.reference = reference
+        draft.expires_at = now_utc() + timedelta(minutes=10)
+    else:
+        db.add(RegistrationDraft(platform=platform, external_id=sender_id,
+                                 name=name, reference=reference,
+                                 expires_at=now_utc() + timedelta(minutes=10)))
+    await db.flush()
+    return EntryState("confirm_registration", name=name, request_ref=reference)
+
+
+async def cancel_registration(db: AsyncSession, platform: str, sender_id: int,
+                              reference: str) -> None:
+    """Only the verified owner and current draft reference can cancel."""
+    draft = await _registration_draft(db, platform, sender_id)
+    if not draft or draft.reference != reference:
+        raise ValueError("Это действие уже устарело")
+    await db.delete(draft)
+    await db.flush()
+
+
+async def confirm_registration(db: AsyncSession, platform: str, sender_id: int,
+                               reference: str) -> EntryState:
+    """Consume exact active draft and create one named hero transactionally."""
+    draft = await _registration_draft(db, platform, sender_id)
+    if not draft or draft.reference != reference or draft.expires_at <= now_utc() or not draft.name:
+        raise ValueError("Подтверждение устарело; выбери имя снова")
+    existing = await entry_state(db, platform, sender_id)
+    if existing.status not in ("new", "incomplete"):
+        raise ValueError("Персонаж уже существует; создание отменено")
+    name = draft.name
+    account = await resolve_account(db, platform, sender_id)
+    # Reuse and lock the canonical account, not a per-platform wallet.
+    key = await ensure_character(db, account, platform, sender_id, full_name=name)
+    player = await get_user(db, key)
+    if player is None:
+        raise ValueError("Персонаж не создан")
+    # An incomplete identity might have been filled by a concurrent login.
+    # No rename or duplicated starter grants are allowed in that case.
+    if player.full_name != name:
+        raise ValueError("Создание изменилось; проверь свой профиль")
+    await db.delete(draft)
+    await db.flush()
+    return EntryState("ready", player.full_name, account.id)
 
 
 async def create_from_chat(

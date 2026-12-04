@@ -1,6 +1,7 @@
 """Read-only release probe: detect wrong API, missing UI or exposed data."""
 import os
 import unittest
+import socket
 
 os.environ.setdefault("BOT_TOKEN", "test-token")
 from aiohttp import web
@@ -73,6 +74,17 @@ class FreshReleaseHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.exposed_endpoint = "/api/player/profile"
         with self.assertRaisesRegex(RuntimeError, "unauthenticated endpoint"):
             await smoke_http(self.origin)
+
+    async def test_stopped_api_reports_short_readiness_failure(self):
+        # A just-restarted systemd worker may not be listening yet. The
+        # preflight must give a helpful error after bounded retries, not a
+        # raw aiohttp stack trace.
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            missing_port = sock.getsockname()[1]
+        with self.assertRaisesRegex(RuntimeError, "startup window"):
+            await smoke_http(f"http://127.0.0.1:{missing_port}",
+                             startup_retries=1)
 
     def test_untrusted_network_origins_refused(self):
         for value, public in (

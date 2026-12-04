@@ -80,9 +80,10 @@ def _url_button(label, url):
     return {"action": {"type": "open_link", "label": label, "link": url}}
 
 
-def _keyboard(*rows):
+def _keyboard(*rows, inline=True):
     return json.dumps(
-        {"inline": True, "buttons": [button if isinstance(button, list) else [button] for button in rows]},
+        {"inline": inline, "one_time": False,
+         "buttons": [button if isinstance(button, list) else [button] for button in rows]},
         ensure_ascii=False
     )
 
@@ -91,7 +92,7 @@ def _menu(state):
     if state.status == "ready":
         return (
             f"👑 С возвращением, {state.name or 'воин'}!\n"
-            "Твоё королевство готово. Играй или привяжи Telegram.",
+            "Твоё королевство готово. Главное меню теперь всегда под полем сообщения.",
             _keyboard(
                 _url_button("🎮 Продолжить игру", f"https://vk.com/app{settings.VK_APP_ID}"),
                 [_text_button(VK_PROFILE), _text_button(VK_LINK_TG)],
@@ -99,6 +100,7 @@ def _menu(state):
                 [_text_button(VK_RECHARGE), _text_button(VK_TOP)],
                 _text_button(VK_MARKET),
                 _text_button("Запросы привязки"),
+                inline=False,
             )
         )
     if state.status == "legacy":
@@ -160,6 +162,26 @@ async def notify_telegram_owner(http, source_id: int, target_id: int,
         response = await reply.json()
         if not response.get("ok"):
             raise RuntimeError("Telegram source notification rejected")
+
+
+async def notify_telegram_linked(http, target_id: int, name: str) -> None:
+    """Tell the verified target that source approval completed; show chat menu."""
+    from keyboards.platform_reply import ready_reply_keyboard
+    markup = ready_reply_keyboard().model_dump(mode="json", exclude_none=True)
+    payload = {
+        "chat_id": target_id,
+        "text": "✅ Аккаунты Telegram и ВКонтакте связаны!\n\n"
+                f"👑 {name or 'Воин'}, твой персонаж общий для обеих платформ.\n"
+                "Главное меню появилось внизу чата.",
+        "reply_markup": markup,
+    }
+    async with http.post(
+        f"https://api.telegram.org/bot{settings.BOT_TOKEN}/sendMessage", json=payload
+    ) as response:
+        response.raise_for_status()
+        body = await response.json()
+        if not body.get("ok"):
+            raise RuntimeError("Telegram linked-account notification rejected")
 
 
 async def handle_platform_message(http, message, uid, content):
@@ -441,10 +463,15 @@ async def handle_platform_message(http, message, uid, content):
             body = "Привязка отклонена."
             keyboard = _keyboard(_text_button(VK_MENU))
         elif re.fullmatch(r"Разрешить [0-9]{1,19} [a-f0-9]{24}", words):
+            target_id = int(words.split()[1])
             async with AsyncSessionLocal() as db, db.begin():
-                state = await approve_link_from_source(db, "vk", uid, int(words.split()[1]), words.split()[2])
+                state = await approve_link_from_source(db, "vk", uid, target_id, words.split()[2])
+            try:
+                await notify_telegram_linked(http, target_id, state.name)
+            except Exception as exc:
+                logger.warning("Telegram final link notification failed: %s", type(exc).__name__)
             body, keyboard = _menu(state)
-            body = "✅ Аккаунты связаны!\n\n" + body
+            body = "✅ Аккаунты Telegram и ВКонтакте связаны!\n\n" + body
         elif words.startswith(VK_CANCEL + " "):
             async with AsyncSessionLocal() as db, db.begin():
                 await cancel_staged_link_from_chat(db, "vk", uid, words.split()[-1])

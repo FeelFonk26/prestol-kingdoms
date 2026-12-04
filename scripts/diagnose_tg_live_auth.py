@@ -27,11 +27,13 @@ def signed_probe(token: str) -> dict[str, str]:
     data = {
         "auth_date": str(int(time.time())),
         "user": json.dumps({"id": 9223372036854775806}, separators=(",", ":")),
+        "signature": "synthetic-not-a-real-ed25519-signature",
     }
+    # Synthetic bot-token HMAC: the independent signature field is included,
+    # as in Telegram's bot-token specification. No real player data is used.
     check = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
     secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
     data["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
-    data["signature"] = "synthetic-test-excluded-from-hmac"
     return {"platform": "telegram", "initData": urlencode(data)}
 
 

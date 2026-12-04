@@ -1,10 +1,10 @@
 """Persistent Telegram keyboard for a verified shared-world character.
 
-This is chat navigation. The only Web App button uses the configured HTTPS
-origin; other actions are handled by trusted private-chat messages.
+This is chat navigation. Reply-keyboard Web Apps do not carry the signed
+user identity that our gameplay requires. The Play text opens a separate
+INLINE Web App button issued by the trusted Telegram bot.
 """
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, WebAppInfo
-from core.config import settings
+from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
 TG_PLAY = "👑 Играть"
 TG_PROFILE = "👤 Профиль"
@@ -21,7 +21,7 @@ TG_MENU = "🏠 Главное меню"
 def ready_reply_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=TG_PLAY, web_app=WebAppInfo(url=settings.MINI_APP_URL))],
+            [KeyboardButton(text=TG_PLAY)],
             [KeyboardButton(text=TG_PROFILE), KeyboardButton(text=TG_CASTLE)],
             [KeyboardButton(text=TG_ARMY), KeyboardButton(text=TG_MARKET)],
             [KeyboardButton(text=TG_DAILY), KeyboardButton(text=TG_RATING)],

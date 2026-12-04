@@ -57,8 +57,8 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         payload = http.post.call_args.kwargs["json"]
         self.assertEqual(payload["chat_id"], 12345)
         self.assertIn("Аккаунты Telegram", payload["text"])
-        self.assertEqual(payload["reply_markup"]["keyboard"][0][0]["web_app"]["url"],
-                         settings.MINI_APP_URL)
+        self.assertEqual(payload["reply_markup"]["keyboard"][0][0]["text"], "👑 Играть")
+        self.assertNotIn("web_app", payload["reply_markup"]["keyboard"][0][0])
         self.assertNotIn("inline_keyboard", payload["reply_markup"])
 
     async def test_telegram_approval_sends_vk_target_persistent_menu(self):

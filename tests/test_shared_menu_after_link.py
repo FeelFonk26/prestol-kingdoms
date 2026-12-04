@@ -78,7 +78,7 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         token = "test-token"
         ts = int(time.time())
         fields = {"auth_date": str(ts), "user": json.dumps({"id": 12345})}
-        check = "\\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+        check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
         key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
         signed = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
         init_data = urlencode({**fields, "hash": signed, "signature": "some-ed25519-proof"})

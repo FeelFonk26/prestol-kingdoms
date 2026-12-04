@@ -7,7 +7,7 @@ from aiohttp import web
 from sqlalchemy.exc import IntegrityError
 from core.database import AsyncSessionLocal
 from core.config import settings
-from services.telegram_auth import verify_telegram_launch
+from services.telegram_auth import verify_telegram_launch, TelegramLaunchError
 from services.platform_accounts import resolve_account, claim_verified_auth, consume_link, issue_link, ensure_character, AccountConflict
 from database.models.platform_identity import PlatformIdentity, PlayerAccount
 from database.models.user import User
@@ -76,8 +76,8 @@ async def account_status(request):
                 "platform": platform,
                 "chat_url": chat_url,
             }, headers={"Cache-Control": "no-store"})
-    except VKAuthError as error:
-        # Only a fixed, non-sensitive reason. Never return signed URL or key.
+    except (VKAuthError, TelegramLaunchError) as error:
+        # Fixed reason codes only. Never return credentials or signed launch data.
         return web.json_response(
             {"error": "authentication_failed", "reason": error.code}, status=401,
             headers={"Cache-Control": "no-store"}
@@ -199,8 +199,16 @@ async def telegram_login(request):
                 datetime.fromtimestamp(expiry, timezone.utc).replace(tzinfo=None))
             token = await issue_session(db, "telegram", uid)
             account_id = account.id
+    except TelegramLaunchError as error:
+        return web.json_response(
+            {"error": "authentication_failed", "reason": error.code},
+            status=401, headers={"Cache-Control": "no-store"}
+        )
     except (ValueError, IntegrityError):
-        return web.json_response({"error": "authentication_failed"}, status=401)
+        return web.json_response(
+            {"error": "authentication_failed"}, status=401,
+            headers={"Cache-Control": "no-store"}
+        )
     return web.json_response({"token": token, "account_id": account_id},
                              headers={"Cache-Control": "no-store"})
 

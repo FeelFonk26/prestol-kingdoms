@@ -127,6 +127,36 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TelegramLaunchError):
             verify_telegram_launch(tampered, token, now=ts)
 
+    def test_bot_hmac_includes_ed25519_signature_field(self):
+        # Telegram docs specify only the 'hash' key is excluded for HMAC.
+        token = "test-token"
+        ts = int(time.time())
+        fields = {
+            "auth_date": str(ts),
+            "user": json.dumps({"id": 23456}),
+            "signature": "present-but-not-validated-as-ed25519",
+            "query_id": "AA_test_query",
+        }
+        check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+        key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+        signed = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+        payload = urlencode({**fields, "hash": signed})
+        self.assertEqual(verify_telegram_launch(payload, token, now=ts)[0], 23456)
+        with self.assertRaises(TelegramLaunchError):
+            verify_telegram_launch(payload.replace("23456", "23457"), token, now=ts)
+        with self.assertRaises(TelegramLaunchError):
+            verify_telegram_launch(payload, "another-bot-token", now=ts)
+
+    def test_bot_hmac_legacy_payload_without_ed25519_field_also_valid(self):
+        token = "test-token"
+        ts = int(time.time())
+        fields = {"auth_date": str(ts), "user": json.dumps({"id": 34567})}
+        check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+        key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+        digest = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+        payload = urlencode({**fields, "hash": digest})
+        self.assertEqual(verify_telegram_launch(payload, token, now=ts)[0], 34567)
+
     def test_bad_telegram_launch_has_diagnostic_without_leaking_auth(self):
         with self.assertRaises(TelegramLaunchError) as result:
             verify_telegram_launch("auth_date=1700000000&hash=bad", "not-real-token")

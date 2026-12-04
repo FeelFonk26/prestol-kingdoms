@@ -54,6 +54,8 @@ VK_CONTINUE = "🏰 Продолжить моего персонажа"
 VK_EXISTING = "🔗 У меня уже есть персонаж"
 VK_LINK_TG = "🔗 Привязать Telegram"
 VK_PROFILE = "👤 Профиль"
+VK_CASTLE = "🏰 Замок"
+VK_ARMY = "⚔️ Армия"
 VK_DAILY = "🎁 Ежедневная награда"
 VK_VIP = "👑 VIP"
 VK_RECHARGE = "📯 Восстановить рог"
@@ -95,11 +97,11 @@ def _menu(state):
             "Твоё королевство готово. Главное меню теперь всегда под полем сообщения.",
             _keyboard(
                 _url_button("🎮 Продолжить игру", f"https://vk.com/app{settings.VK_APP_ID}"),
-                [_text_button(VK_PROFILE), _text_button(VK_LINK_TG)],
+                [_text_button(VK_PROFILE), _text_button(VK_CASTLE)],
+                [_text_button(VK_ARMY), _text_button(VK_MARKET)],
                 [_text_button(VK_DAILY), _text_button(VK_VIP)],
                 [_text_button(VK_RECHARGE), _text_button(VK_TOP)],
-                _text_button(VK_MARKET),
-                _text_button("Запросы привязки"),
+                [_text_button(VK_LINK_TG), _text_button("Запросы привязки")],
                 inline=False,
             )
         )
@@ -280,16 +282,29 @@ async def handle_platform_message(http, message, uid, content):
                 _url_button("📲 Открыть Telegram", "https://t.me/PrestolKingdomsBot"),
                 _text_button(VK_MENU, color="secondary"),
             )
-        elif words == VK_PROFILE:
+        elif words in (VK_PROFILE, VK_CASTLE, VK_ARMY):
             async with AsyncSessionLocal() as db:
                 profile = await profile_from_chat(db, "vk", uid)
-            tg = "✅" if profile.telegram_connected else "❌"
-            vk = "✅" if profile.vk_connected else "❌"
-            body = (f"👤 Профиль: {profile.name}\n\n"
-                    f"🪙 Золото: {profile.gold:,}\n💎 Алмазы: {profile.diamonds:,}\n"
-                    f"🏰 Крепость: уровень {profile.castle_level}\n⚔️ Войска: {profile.troops:,}\n\n"
-                    f"🔗 Telegram {tg} | ВКонтакте {vk}")
-            keyboard = _keyboard(_text_button(VK_LINK_TG), _text_button(VK_MENU, color="secondary"))
+            if words == VK_PROFILE:
+                tg = "✅" if profile.telegram_connected else "❌"
+                vk = "✅" if profile.vk_connected else "❌"
+                body = (f"👤 Профиль: {profile.name}\n\n"
+                        f"🪙 Золото: {profile.gold:,}\n💎 Алмазы: {profile.diamonds:,}\n"
+                        f"🏰 Крепость: уровень {profile.castle_level}\n⚔️ Войска: {profile.troops:,}\n\n"
+                        f"🔗 Telegram {tg} | ВКонтакте {vk}")
+            elif words == VK_CASTLE:
+                body = (f"🏰 Замок {profile.name}\n\n"
+                        f"Крепость: уровень {profile.castle_level}\n"
+                        f"Казна: {profile.gold:,} 🪙\n"
+                        "Улучшения доступны после входа в Mini App.")
+            else:
+                body = (f"⚔️ Армия {profile.name}\n\n"
+                        f"Всего войск: {profile.troops:,}\n"
+                        "Найм и сражения доступны после входа в Mini App.")
+            keyboard = _keyboard(
+                [_text_button(VK_PROFILE), _text_button(VK_CASTLE)],
+                [_text_button(VK_ARMY), _text_button(VK_MENU, color="secondary")]
+            )
         elif words == VK_MARKET:
             async with AsyncSessionLocal() as db:
                 ready = await entry_state(db, "vk", uid)

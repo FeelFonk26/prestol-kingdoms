@@ -514,6 +514,7 @@ async function checkAccess(){
   try {
     const identity=await PrestolAuth.status();
     if(identity.recognized){
+      el('auth-error').hidden=true;
       el('chat-entry').hidden=true;
       el('login').hidden=false;
       notice('Возвращаемся в твоё королевство…');
@@ -521,6 +522,7 @@ async function checkAccess(){
       return;
     }
     el('login').hidden=true;
+    el('auth-error').hidden=true;
     el('chat-entry').hidden=false;
     const isVK=identity.platform==='vk';
     el('chat-guidance').textContent=isVK
@@ -540,8 +542,11 @@ async function checkAccess(){
     }
     notice('Создай персонажа здесь или привяжи существующего героя.');
   }catch(error){
+    // A rejected launch is NOT evidence that the player is new. Never offer
+    // duplicate-character creation when a signed platform launch fails.
     el('login').hidden=true;
-    el('chat-entry').hidden=false;
+    el('chat-entry').hidden=true;
+    el('auth-error').hidden=false;
     el('chat-link').hidden=true;
     safeChatLink=false;
     notice(error.message);
@@ -634,13 +639,16 @@ document.addEventListener('DOMContentLoaded',()=>{
       catch(e) { notice('Королевство открыто, но рынок, рейтинг или рейды пока недоступны.'); }
       el('login').hidden=true;
       el('chat-entry').hidden=true;
+      el('auth-error').hidden=true;
       el('create').hidden=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
       el('create').disabled=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
       el('main-content').hidden=false;
       el('game-nav').hidden=false;
       notice('Вход выполнен');
     }catch(e){
-      el('login').hidden=false;
+      el('login').hidden=true;
+      el('chat-entry').hidden=true;
+      el('auth-error').hidden=false;
       notice(e.message);
     }
     finally{busy=false;}
@@ -712,6 +720,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     el('login').click();
   };
   el('retry-auth').onclick=checkAccess;
+  el('retry-entry').onclick=checkAccess;
   checkAccess();
   el('create').onclick=async()=>{
     try {

@@ -5,11 +5,13 @@ import time
 import hmac
 import hashlib
 from urllib.parse import urlencode
+from datetime import datetime
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 os.environ.setdefault("BOT_TOKEN", "test-token")
 
+from aiogram.types import Message, Chat, User as TelegramUser
 from core.config import settings
 from keyboards.platform_reply import ready_reply_keyboard
 from services.chat_onboarding import EntryState
@@ -42,6 +44,42 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         buttons = [b.text for row in menu.keyboard for b in row]
         self.assertIn("🔗 Привязать ВК", buttons)
         self.assertIn("📩 Запросы привязки", buttons)
+
+    async def test_play_chat_button_sends_inline_signed_web_app(self):
+        """Authenticated launch must be an InlineKeyboardButton, never ReplyKeyboardButton.web_app."""
+        msg = Message(
+            message_id=10, date=datetime.utcnow(), text="👑 Играть",
+            chat=Chat(id=123, type="private"),
+            from_user=TelegramUser(id=123, is_bot=False, first_name="Игрок"),
+        )
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch("handlers.onboarding.AsyncSessionLocal"), \
+             patch("handlers.onboarding.entry_state", new_callable=AsyncMock) as lookup, \
+             patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+            lookup.return_value = EntryState("ready", "Князь", "account-id")
+            await onboarding.shared_menu_message(msg)
+        answer.assert_awaited_once()
+        markup = answer.await_args.kwargs["reply_markup"]
+        button = markup.inline_keyboard[0][0]
+        self.assertEqual(button.web_app.url, settings.MINI_APP_URL)
+        self.assertNotIn("keyboard", markup.model_dump(exclude_none=True))
+        self.assertIn("королевство", answer.await_args.args[0])
+
+    async def test_unregistered_player_cannot_open_game_via_play_text(self):
+        msg = Message(
+            message_id=11, date=datetime.utcnow(), text="👑 Играть",
+            chat=Chat(id=123, type="private"),
+            from_user=TelegramUser(id=123, is_bot=False, first_name="Игрок"),
+        )
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch("handlers.onboarding.AsyncSessionLocal"), \
+             patch("handlers.onboarding.entry_state", new_callable=AsyncMock) as lookup, \
+             patch("handlers.onboarding.send_entry", new_callable=AsyncMock) as entry, \
+             patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+            lookup.return_value = EntryState("new")
+            await onboarding.shared_menu_message(msg)
+        entry.assert_awaited_once_with(msg)
+        answer.assert_not_awaited()
 
     async def test_vk_approval_sends_telegram_target_real_menu(self):
         reply = MagicMock()

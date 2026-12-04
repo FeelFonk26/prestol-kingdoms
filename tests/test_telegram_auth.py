@@ -4,7 +4,7 @@ import json
 import unittest
 from urllib.parse import urlencode
 
-from services.telegram_auth import verify_telegram_launch
+from services.telegram_auth import verify_telegram_launch, DEFAULT_LAUNCH_MAX_AGE_SECONDS
 
 
 def launch(timestamp=1000, uid=123):
@@ -18,12 +18,12 @@ def launch(timestamp=1000, uid=123):
 class TelegramAuthTests(unittest.TestCase):
     def test_valid(self):
         uid, signature, expiry = verify_telegram_launch(launch(), "test-token", now=1001)
-        self.assertEqual((uid, expiry), (123, 1300))
+        self.assertEqual((uid, expiry), (123, 1000 + DEFAULT_LAUNCH_MAX_AGE_SECONDS))
         self.assertEqual(len(signature), 64)
 
     def test_expired(self):
         with self.assertRaises(ValueError):
-            verify_telegram_launch(launch(), "test-token", now=1300)
+            verify_telegram_launch(launch(), "test-token", now=1000 + DEFAULT_LAUNCH_MAX_AGE_SECONDS)
 
     def test_future(self):
         with self.assertRaises(ValueError):

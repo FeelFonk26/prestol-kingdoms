@@ -7,9 +7,11 @@ import html
 import re
 import hashlib
 import aiohttp
+from uuid import uuid5, NAMESPACE_URL
 from sqlalchemy import select
 from database.models.platform_identity import PlatformIdentity
-from services.vk_bot import vk_call, _keyboard as vk_keyboard, _text_button as vk_text_button
+from services.vk_bot import (vk_call, _keyboard as vk_keyboard, _text_button as vk_text_button,
+                             _menu as vk_menu)
 from core.logger import logger
 
 from aiogram import F, Router
@@ -29,6 +31,13 @@ from services.chat_onboarding import (
     confirm_registration, cancel_registration,
 )
 from services.platform_accounts import AccountConflict
+from services.gameplay_actions import execute_action
+from services.game_rankings import top_characters
+from database.crud.market_crud import get_active_listings
+from keyboards.platform_reply import (
+    ready_reply_keyboard, TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET,
+    TG_DAILY, TG_RATING, TG_LINK, TG_REQUESTS, TG_MENU,
+)
 
 router = Router(name="chat-onboarding")
 
@@ -111,7 +120,35 @@ async def send_entry(message: Message, argument: str = "") -> None:
         return
     async with AsyncSessionLocal() as db:
         state = await entry_state(db, "telegram", who)
-    await message.answer(welcome(state), reply_markup=keyboard(state), parse_mode="HTML")
+    await message.answer(
+        welcome(state),
+        reply_markup=ready_reply_keyboard() if state.status == "ready" else keyboard(state),
+        parse_mode="HTML",
+    )
+
+
+async def _present_ready(call: CallbackQuery, state: EntryState, heading: str) -> None:
+    """Consume stale confirmation buttons and display the persistent chat menu."""
+    await _reply(call, heading)
+    if call.message is not None:
+        await call.message.answer(
+            welcome(state), reply_markup=ready_reply_keyboard(), parse_mode="HTML"
+        )
+
+
+async def notify_vk_linked(target_id: int, state: EntryState) -> None:
+    """Deliver the final VK menu to the target after TG source owner approves."""
+    if not settings.VK_COMMUNITY_TOKEN:
+        return
+    body, kb = vk_menu(state)
+    key = f"vk-link-complete:{target_id}:{state.account_id}".encode()
+    random_id = (int.from_bytes(hashlib.blake2s(key, digest_size=4).digest(), "big") & 0x7fffffff) or 1
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as http:
+        await vk_call(
+            http, "messages.send", peer_id=target_id, random_id=random_id,
+            message="✅ Telegram и ВКонтакте связаны!\\n\\n" + body,
+            keyboard=kb,
+        )
 
 
 async def _reply(call: CallbackQuery, text: str, kb=None) -> None:
@@ -202,14 +239,13 @@ async def onboarding_callback(call: CallbackQuery):
                                  [InlineKeyboardButton(text="❌ Отмена", callback_data=f"onb:reg_cancel:{ref}")]
                              ]))
             else:
-                await _reply(call, "✅ <b>Твой персонаж готов!</b>\n\n"
-                             f"👑 {html.escape(state.name or 'Воин')}\n"
-                             "Королевство доступно для игры.", keyboard(state))
+                await _present_ready(call, state, "✅ <b>Твой персонаж готов!</b>")
         elif action.startswith("reg_confirm:"):
             async with AsyncSessionLocal() as db, db.begin():
                 state = await confirm_registration(db, "telegram", uid, action.split(":")[1])
-            await _reply(call, f"✅ <b>Добро пожаловать, {html.escape(state.name)}!</b>\n\n"
-                         "Твой герой создан. Крепость и стартовые ресурсы готовы.", keyboard(state))
+            await _present_ready(call, state,
+                f"✅ <b>Добро пожаловать, {html.escape(state.name)}!</b> "
+                "Крепость и стартовые ресурсы готовы.")
         elif action.startswith("reg_cancel:"):
             async with AsyncSessionLocal() as db, db.begin():
                 await cancel_registration(db, "telegram", uid, action.split(":")[1])
@@ -298,11 +334,20 @@ async def onboarding_callback(call: CallbackQuery):
             _, target, ref = action.split(":")
             async with AsyncSessionLocal() as db, db.begin():
                 state = await approve_link_from_source(db, "telegram", uid, int(target), ref)
-            await _reply(call, "Аккаунты связаны!", keyboard(state))
+            await _present_ready(
+                call, state, "✅ <b>Аккаунты Telegram и ВКонтакте связаны!</b>"
+            )
+            try:
+                await notify_vk_linked(int(target), state)
+            except Exception as exc:
+                logger.warning("VK final link notification failed: %s", type(exc).__name__)
         elif action == "menu":
             async with AsyncSessionLocal() as db:
                 state = await entry_state(db, "telegram", uid)
-            await _reply(call, welcome(state), keyboard(state))
+            if state.status == "ready":
+                await _present_ready(call, state, "🏠 <b>Главное меню</b>")
+            else:
+                await _reply(call, welcome(state), keyboard(state))
     except AccountConflict:
         await _reply(call, "⚠️ На обеих платформах уже есть разные персонажи. "
                      "Автоматически объединять их опасно; ни один не изменён.")

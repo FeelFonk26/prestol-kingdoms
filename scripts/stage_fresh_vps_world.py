@@ -14,7 +14,6 @@ import secrets
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
 from uuid import UUID
 
 from sqlalchemy.engine import make_url
@@ -39,11 +38,11 @@ def require(value: str | None, label: str) -> str:
     return value
 
 
-def postgres_sql(statement: str) -> None:
+def postgres_sql(statement: str, port: int) -> None:
     """Run SQL only as the local postgres admin through stdin, not argv."""
     command = [
         "runuser", "-u", "postgres", "--", "psql",
-        "-X", "--no-psqlrc", "-q", "-v", "ON_ERROR_STOP=1", "postgres",
+        "-X", "--no-psqlrc", "-q", "-v", "ON_ERROR_STOP=1", "-p", str(port), "postgres",
     ]
     done = subprocess.run(
         command, input=statement + "\n", text=True,
@@ -148,8 +147,8 @@ def main() -> None:
     print("Creating a NEW PostgreSQL role and database; old data untouched.")
     # Identifiers are generated exclusively by the script, without user input.
     postgres_sql(f'CREATE ROLE "{role_name}" LOGIN PASSWORD ' +
-                 "'" + password.replace("'", "''") + "';")
-    postgres_sql(f'CREATE DATABASE "{db_name}" OWNER "{role_name}";')
+                 "'" + password.replace("'", "''") + "';", port)
+    postgres_sql(f'CREATE DATABASE "{db_name}" OWNER "{role_name}";', port)
 
     world_id = asyncio.run(bootstrap_fresh_world(target_url))
     UUID(world_id)

@@ -168,7 +168,7 @@ async def manual_link_code(message: Message):
 
 
 @router.message(F.text.in_({
-    TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET, TG_DAILY, TG_RATING,
+    TG_PLAY, TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET, TG_DAILY, TG_RATING,
     TG_LINK, TG_REQUESTS, TG_MENU,
 }))
 async def shared_menu_message(message: Message):

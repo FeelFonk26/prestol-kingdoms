@@ -146,7 +146,7 @@ async def notify_vk_linked(target_id: int, state: EntryState) -> None:
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as http:
         await vk_call(
             http, "messages.send", peer_id=target_id, random_id=random_id,
-            message="✅ Telegram и ВКонтакте связаны!\\n\\n" + body,
+            message="✅ Telegram и ВКонтакте связаны!\n\n" + body,
             keyboard=kb,
         )
 
@@ -165,6 +165,122 @@ async def _reply(call: CallbackQuery, text: str, kb=None) -> None:
 async def manual_link_code(message: Message):
     if settings.ENABLE_PLATFORM_AUTH and message.chat.type == "private":
         await send_entry(message, message.text)
+
+
+@router.message(F.text.in_({
+    TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET, TG_DAILY, TG_RATING,
+    TG_LINK, TG_REQUESTS, TG_MENU,
+}))
+async def shared_menu_message(message: Message):
+    """Real buttons under the input field, only in a linked private account."""
+    if not settings.ENABLE_PLATFORM_AUTH or message.chat.type != "private":
+        return
+    uid = message.from_user.id
+    text = message.text
+    async with AsyncSessionLocal() as db:
+        state = await entry_state(db, "telegram", uid)
+    if state.status != "ready" or not state.account_id:
+        await send_entry(message)
+        return
+    if text == TG_MENU:
+        await message.answer(welcome(state), reply_markup=ready_reply_keyboard(),
+                             parse_mode="HTML")
+        return
+    if text == TG_LINK:
+        async with AsyncSessionLocal() as db:
+            profile = await profile_from_chat(db, "telegram", uid)
+        if profile.vk_connected:
+            await message.answer("✅ Telegram и ВКонтакте уже связаны. Прогресс общий.",
+                                 reply_markup=ready_reply_keyboard())
+            return
+        try:
+            async with AsyncSessionLocal() as db, db.begin():
+                token, _ = await issue_link_from_chat(db, "telegram", uid)
+        except ValueError:
+            await message.answer("⚠️ Привязка сейчас недоступна. Открой главное меню.")
+            return
+        url = f"https://vk.me/club{settings.VK_GROUP_ID}?ref=bind_{token}"
+        await message.answer(
+            "🔗 <b>Привязать ВКонтакте</b>\n\n"
+            "Открой сообщения сообщества, подтверди героя, затем "
+            "одобри запрос в Telegram.\n"
+            f"Если ссылка не передала код, пришли его вручную: <code>{html.escape(token)}</code>\n"
+            "Код действует 5 минут.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="📲 Перейти во ВКонтакте", url=url)
+            ]]), parse_mode="HTML",
+        )
+        return
+    if text == TG_REQUESTS:
+        async with AsyncSessionLocal() as db:
+            requests = await owner_requests(db, "telegram", uid)
+        if not requests:
+            await message.answer("📩 Активных запросов привязки нет.",
+                                 reply_markup=ready_reply_keyboard())
+            return
+        buttons = [[
+            InlineKeyboardButton(text=f"✅ Разрешить №{i}", callback_data=f"onb:allow:{target}:{ref}"),
+            InlineKeyboardButton(text=f"❌ Отклонить №{i}", callback_data=f"onb:deny:{target}:{ref}")
+        ] for i, (target, ref) in enumerate(requests[:10], start=1)]
+        await message.answer("📩 <b>Запросы привязки</b>\n\nОдобряй только свой аккаунт.",
+                             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+                             parse_mode="HTML")
+        return
+    if text == TG_DAILY:
+        request_id = str(uuid5(NAMESPACE_URL, f"prestol:telegram:message:{uid}:{message.message_id}"))
+        try:
+            async with AsyncSessionLocal() as db, db.begin():
+                result = await execute_action(db, state.account_id,
+                    {"action": "claim_daily", "request_id": request_id})
+        except ValueError:
+            await message.answer("⚠️ Не удалось получить награду. Проверь доступность задания.")
+            return
+        await message.answer(
+            f"{result['message']}\n\n🪙 {result['gold']:,} золота  |  💎 {result['diamonds']:,} алмазов",
+            reply_markup=ready_reply_keyboard(),
+        )
+        return
+    if text == TG_RATING:
+        async with AsyncSessionLocal() as db:
+            players = await top_characters(db, "gold", limit=10)
+        ranking = ("\n".join(
+            f"{entry['rank']}. {html.escape(entry['name'])} — {entry['score']:,} 🪙"
+            for entry in players
+        ) if players else "Рейтинг пока пуст.")
+        await message.answer("🏆 <b>Богатейшие королевства</b>\n\n" + ranking,
+                             reply_markup=ready_reply_keyboard(), parse_mode="HTML")
+        return
+    if text == TG_MARKET:
+        async with AsyncSessionLocal() as db:
+            offers = await get_active_listings(db, limit=5)
+        lines = ("\n".join(
+            f"#{offer.id} {html.escape(offer.item_name)} — {offer.price:,} "
+            f"{'💎' if offer.currency == 'DIAMOND' else '🪙'}"
+            for offer in offers
+        ) if offers else "Пока нет предложений.")
+        await message.answer("🏪 <b>Общий рынок TG и VK</b>\n\n" + lines +
+                             "\n\nДля покупки и продажи открой «👑 Играть».",
+                             reply_markup=ready_reply_keyboard(), parse_mode="HTML")
+        return
+    async with AsyncSessionLocal() as db:
+        profile = await profile_from_chat(db, "telegram", uid)
+    if text == TG_PROFILE:
+        content = (f"👤 <b>{html.escape(profile.name)}</b>\n\n"
+                   f"🪙 {profile.gold:,}  |  💎 {profile.diamonds:,}\n"
+                   f"🏰 Крепость: уровень {profile.castle_level}\n"
+                   f"⚔️ Войск: {profile.troops:,}\n"
+                   f"🔗 Telegram: {'✅' if profile.telegram_connected else '❌'}"
+                   f"  ВК: {'✅' if profile.vk_connected else '❌'}")
+    elif text == TG_CASTLE:
+        content = (f"🏰 <b>Замок {html.escape(profile.name)}</b>\n\n"
+                   f"Уровень крепости: {profile.castle_level}\n"
+                   f"Казна: {profile.gold:,} 🪙\n"
+                   "Улучшения доступны через «👑 Играть».")
+    else:
+        content = (f"⚔️ <b>Армия {html.escape(profile.name)}</b>\n\n"
+                   f"Всего войск: {profile.troops:,}\n"
+                   "Найм и сражения доступны через «👑 Играть».")
+    await message.answer(content, reply_markup=ready_reply_keyboard(), parse_mode="HTML")
 
 
 class HasUnconfirmedRegistration(BaseFilter):

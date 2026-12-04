@@ -30,6 +30,9 @@ def telegram_launch(uid):
     check = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
     key = hmac.new(b"WebAppData", b"test-token", hashlib.sha256).digest()
     fields["hash"] = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+    # Current Telegram clients may append a third-party Ed25519 signature.
+    # The bot-token HMAC must remain valid when that extra field is present.
+    fields["signature"] = "example-ed25519-proof"
     return urlencode(fields)
 
 

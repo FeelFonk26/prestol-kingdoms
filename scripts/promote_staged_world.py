@@ -218,6 +218,8 @@ def rollback(backup: Path, site: Path, bot_unit_created: bool,
     attempt("systemctl", "stop", API_SERVICE)
     if (backup / "api.env").is_file():
         shutil.copy2(backup / "api.env", API_ENV)
+    if (backup / "bots.env").is_file():
+        shutil.copy2(backup / "bots.env", BOT_ENV)
     if (backup / "site.conf").is_file():
         shutil.copy2(backup / "site.conf", site)
     if bot_unit_created:
@@ -251,6 +253,8 @@ def promote() -> None:
     backup.chmod(0o700)
     shutil.copy2(API_ENV, backup / "api.env")
     (backup / "api.env").chmod(0o600)
+    shutil.copy2(BOT_ENV, backup / "bots.env")
+    (backup / "bots.env").chmod(0o600)
     shutil.copy2(site, backup / "site.conf")
     try:
         # Health route is pointed at the *already running* pilot :8099.

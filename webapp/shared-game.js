@@ -12,7 +12,20 @@ let existingChoice = false;
 let safeChatLink = false;
 let nextOpponentCursor = null;
 const el = id => document.getElementById(id);
-function notice(message) { el('status').textContent = message; }
+function notice(message) {
+  // Errors during sign-in remain visible on the entry screen, while actions
+  // in the loaded kingdom use an always-visible status line above the game.
+  const entry = el('status');
+  const game = el('game-status');
+  if (entry) entry.textContent = message;
+  if (game) game.textContent = message;
+}
+function showKingdom(ready) {
+  el('auth-panel').hidden = ready;
+  el('game-toolbar').hidden = !ready;
+  el('main-content').hidden = !ready;
+  el('game-nav').hidden = !ready;
+}
 function renderUserProfile() {
   const nameEl = document.getElementById('user-name');
   if (nameEl) nameEl.innerText = state.user.name || 'Воин';
@@ -642,11 +655,14 @@ document.addEventListener('DOMContentLoaded',()=>{
       el('auth-error').hidden=true;
       el('create').hidden=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
       el('create').disabled=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
-      el('main-content').hidden=false;
-      el('game-nav').hidden=false;
-      notice('Вход выполнен');
+      showKingdom(true);
+      notice('👑 Королевство загружено. Игровой прогресс общий в Telegram и ВКонтакте.');
     }catch(e){
-      el('login').hidden=true;
+      // A valid login followed by an API/game-loading error is not an invalid
+      // platform signature. Reopen the retryable entry screen, never show a
+      // partially initialized kingdom or send the player to create a duplicate.
+      showKingdom(false);
+      el('login').hidden=false;
       el('chat-entry').hidden=true;
       el('auth-error').hidden=false;
       notice(e.message);

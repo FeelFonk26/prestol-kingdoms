@@ -20,7 +20,7 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         markup = json.loads(raw)
         self.assertFalse(markup["inline"])
         self.assertFalse(markup["one_time"])
-        self.assertIn("нижней клавиатуре", body)
+        self.assertIn("Главное меню", body)
         labels = [item["action"]["label"] for row in markup["buttons"] for item in row]
         self.assertIn(vk_bot.VK_PROFILE, labels)
         self.assertIn(vk_bot.VK_MARKET, labels)

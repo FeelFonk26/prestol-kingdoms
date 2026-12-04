@@ -22,6 +22,9 @@ def verify_telegram_launch(query: str, bot_token: str, *, now: int | None = None
     if len(params) != len(pairs):
         raise TelegramLaunchError("telegram_launch_invalid")
     signature = params.pop("hash", "")
+    # Telegram also sends an Ed25519 'signature' for third-party validation.
+    # Exclude it from the bot-token HMAC data-check-string.
+    params.pop("signature", None)
     data = "\n".join(f"{key}={value}" for key, value in sorted(params.items()))
     secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
     expected = hmac.new(secret, data.encode(), hashlib.sha256).hexdigest()

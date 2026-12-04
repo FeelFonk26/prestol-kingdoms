@@ -64,7 +64,8 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
         markup = answer.await_args.kwargs["reply_markup"]
         self.assertTrue(markup.is_persistent)
         self.assertEqual(markup.keyboard[0][0].text, "👑 Играть")
-        self.assertEqual(markup.keyboard[0][0].web_app.url, settings.MINI_APP_URL)
+        self.assertIsNone(markup.keyboard[0][0].web_app)
+        # The text button sends an inline Mini App launch with signed identity.
         self.assertIn("👤 Профиль", [
             item.text for row in markup.keyboard for item in row
         ])

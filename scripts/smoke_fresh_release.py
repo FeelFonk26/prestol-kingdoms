@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from aiohttp import ClientSession, ClientTimeout
+from aiohttp import ClientSession, ClientTimeout, ClientConnectorError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -60,19 +60,31 @@ def safe_origin(value: str, *, public: bool) -> str:
     return value.rstrip("/")
 
 
-async def smoke_http(origin: str, *, public: bool = False) -> int:
-    """GET only; never mint sessions, alter economy or submit credentials."""
+async def smoke_http(origin: str, *, public: bool = False,
+                     startup_retries: int = 12) -> int:
+    """GET only. Allow systemd a bounded startup window, never mask bad health."""
     origin = safe_origin(origin, public=public)
+    if not 1 <= startup_retries <= 30:
+        raise ValueError("Invalid startup retry count")
     timeout = ClientTimeout(total=8)
     checked = 0
     async with ClientSession(timeout=timeout, trust_env=False) as http:
-        async with http.get(origin + "/api/health", allow_redirects=False) as response:
-            if response.status != 200 or response.headers.get("X-Prestol-Platform") != "shared":
-                raise RuntimeError("BLOCKED: shared API health not routed to the NEW service")
-            health = await response.json()
-            if health.get("status") != "ok":
-                raise RuntimeError("BLOCKED: shared API health payload invalid")
-            checked += 1
+        for attempt in range(startup_retries):
+            try:
+                async with http.get(origin + "/api/health", allow_redirects=False) as response:
+                    if response.status != 200 or response.headers.get("X-Prestol-Platform") != "shared":
+                        raise RuntimeError("BLOCKED: shared API health not routed to the NEW service")
+                    health = await response.json()
+                    if health.get("status") != "ok":
+                        raise RuntimeError("BLOCKED: shared API health payload invalid")
+                    checked += 1
+                break
+            except ClientConnectorError:
+                if attempt + 1 == startup_retries:
+                    raise RuntimeError(
+                        "BLOCKED: shared API is not listening after the startup window"
+                    ) from None
+                await asyncio.sleep(1)
         for path in STATIC_ROUTES:
             async with http.get(origin + path, allow_redirects=False) as response:
                 if response.status != 200:

@@ -107,6 +107,38 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.action("Как-то другое сообщение"))
 
 
+    async def test_vk_main_keyboard_has_castle_and_army_like_telegram(self):
+        await self.create_named()
+        home = await self.action("Начать", event_id=410)
+        markup = json.loads(home["keyboard"])
+        self.assertFalse(markup["inline"])
+        labels = [item["action"]["label"] for row in markup["buttons"] for item in row]
+        for label in (vk_bot.VK_PROFILE, vk_bot.VK_CASTLE, vk_bot.VK_ARMY,
+                      vk_bot.VK_DAILY, vk_bot.VK_MARKET, vk_bot.VK_TOP):
+            self.assertIn(label, labels)
+
+    async def test_vk_castle_and_army_use_the_same_unchanged_character(self):
+        await self.create_named("Князь Владимир")
+        castle = await self.action(vk_bot.VK_CASTLE, event_id=411)
+        self.assertIn("Замок Князь Владимир", castle["message"])
+        self.assertIn("уровень 1", castle["message"])
+        self.assertIn("1,000", castle["message"])
+        army = await self.action(vk_bot.VK_ARMY, event_id=412)
+        self.assertIn("Армия Князь Владимир", army["message"])
+        self.assertIn("15", army["message"])
+        async with self.sessions() as db:
+            from database.models.user import User
+            player = await db.get(User, -123)
+            self.assertEqual(player.gold_coins, 1000)
+            self.assertEqual(player.army.infantry_count, 10)
+            self.assertEqual(player.base.hq_level, 1)
+
+    async def test_vk_castle_without_character_stays_locked(self):
+        denied = await self.action(vk_bot.VK_CASTLE, event_id=413)
+        self.assertIn("Действие не выполнено", denied["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
+
     async def test_vk_market_menu_read_only_and_sqlite_trades_fail_closed(self):
         await self.create_named()
         home = await self.action("Начать", event_id=801)

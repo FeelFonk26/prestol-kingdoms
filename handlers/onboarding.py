@@ -35,7 +35,7 @@ from services.gameplay_actions import execute_action
 from services.game_rankings import top_characters
 from database.crud.market_crud import get_active_listings
 from keyboards.platform_reply import (
-    ready_reply_keyboard, TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET,
+    ready_reply_keyboard, TG_PLAY, TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET,
     TG_DAILY, TG_RATING, TG_LINK, TG_REQUESTS, TG_MENU,
 )
 
@@ -185,6 +185,21 @@ async def shared_menu_message(message: Message):
     if text == TG_MENU:
         await message.answer(welcome(state), reply_markup=ready_reply_keyboard(),
                              parse_mode="HTML")
+        return
+    if text == TG_PLAY:
+        # A ReplyKeyboard Web App uses Telegram's simple-webview mode and does
+        # not carry the signed initData needed for a player's private wallet.
+        # Send a normal InlineKeyboardButton.web_app; Telegram signs that launch.
+        await message.answer(
+            "👑 <b>Твоё королевство готово!</b>\n\n"
+            "Нажми кнопку ниже, чтобы войти в игру.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(
+                    text="🎮 Открыть королевство",
+                    web_app=WebAppInfo(url=settings.MINI_APP_URL),
+                )
+            ]]), parse_mode="HTML",
+        )
         return
     if text == TG_LINK:
         async with AsyncSessionLocal() as db:

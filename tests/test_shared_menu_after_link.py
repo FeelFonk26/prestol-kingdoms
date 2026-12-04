@@ -1,0 +1,80 @@
+"""Post-link chat UX: both platforms get a real persistent main menu."""
+import json
+import os
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+os.environ.setdefault("BOT_TOKEN", "test-token")
+
+from core.config import settings
+from keyboards.platform_reply import ready_reply_keyboard
+from services.chat_onboarding import EntryState
+from services import vk_bot
+from handlers import onboarding
+from services.telegram_auth import TelegramLaunchError, verify_telegram_launch
+
+
+class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
+    def test_vk_ready_keyboard_persistent_not_inline(self):
+        body, raw = vk_bot._menu(EntryState("ready", "Владимир", "account-1"))
+        markup = json.loads(raw)
+        self.assertFalse(markup["inline"])
+        self.assertFalse(markup["one_time"])
+        self.assertIn("нижней клавиатуре", body)
+        labels = [item["action"]["label"] for row in markup["buttons"] for item in row]
+        self.assertIn(vk_bot.VK_PROFILE, labels)
+        self.assertIn(vk_bot.VK_MARKET, labels)
+        self.assertIn(vk_bot.VK_LINK_TG, labels)
+        # Temporary confirmation prompts may still use inline buttons.
+        self.assertTrue(json.loads(vk_bot._keyboard(vk_bot._text_button("Да")))["inline"])
+
+    def test_telegram_menu_is_real_reply_keyboard_not_inline(self):
+        menu = ready_reply_keyboard()
+        self.assertTrue(menu.is_persistent)
+        self.assertTrue(menu.resize_keyboard)
+        self.assertEqual(menu.keyboard[0][0].web_app.url, settings.MINI_APP_URL)
+        self.assertGreaterEqual(len(menu.keyboard), 4)
+        buttons = [b.text for row in menu.keyboard for b in row]
+        self.assertIn("🔗 Привязать ВК", buttons)
+        self.assertIn("📩 Запросы привязки", buttons)
+
+    async def test_vk_approval_sends_telegram_target_real_menu(self):
+        reply = MagicMock()
+        reply.raise_for_status = MagicMock()
+        reply.json = AsyncMock(return_value={"ok": True})
+        context = MagicMock()
+        context.__aenter__ = AsyncMock(return_value=reply)
+        context.__aexit__ = AsyncMock(return_value=None)
+        http = MagicMock()
+        http.post.return_value = context
+        with patch.object(vk_bot.settings, "BOT_TOKEN", "test-token"):
+            await vk_bot.notify_telegram_linked(http, 12345, "Князь")
+        payload = http.post.call_args.kwargs["json"]
+        self.assertEqual(payload["chat_id"], 12345)
+        self.assertIn("Аккаунты Telegram", payload["text"])
+        self.assertEqual(payload["reply_markup"]["keyboard"][0][0]["web_app"]["url"],
+                         settings.MINI_APP_URL)
+        self.assertNotIn("inline_keyboard", payload["reply_markup"])
+
+    async def test_telegram_approval_sends_vk_target_persistent_menu(self):
+        session = MagicMock()
+        session.__aenter__ = AsyncMock(return_value=object())
+        session.__aexit__ = AsyncMock(return_value=None)
+        with patch.object(onboarding.settings, "VK_COMMUNITY_TOKEN", "test-vk-token"), \
+             patch("handlers.onboarding.aiohttp.ClientSession", return_value=session), \
+             patch("handlers.onboarding.vk_call", new_callable=AsyncMock) as send:
+            await onboarding.notify_vk_linked(45678, EntryState("ready", "Князь", "account-2"))
+        args = send.await_args.kwargs
+        self.assertEqual(args["peer_id"], 45678)
+        self.assertIn("Telegram и ВКонтакте связаны", args["message"])
+        self.assertFalse(json.loads(args["keyboard"])["inline"])
+
+    def test_bad_telegram_launch_has_diagnostic_without_leaking_auth(self):
+        with self.assertRaises(TelegramLaunchError) as result:
+            verify_telegram_launch("auth_date=1700000000&hash=bad", "not-real-token")
+        self.assertEqual(result.exception.code, "telegram_signature_invalid")
+        self.assertNotIn("not-real-token", str(result.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

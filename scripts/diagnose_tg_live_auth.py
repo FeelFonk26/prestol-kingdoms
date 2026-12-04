@@ -23,9 +23,9 @@ EXPECTED = "prestolkingdomsbot"
 URL = "http://127.0.0.1:8099/api/auth/status"
 
 
-def signed_probe(token: str) -> dict[str, str]:
+def signed_probe(token: str, *, age_seconds: int = 0) -> dict[str, str]:
     data = {
-        "auth_date": str(int(time.time())),
+        "auth_date": str(int(time.time()) - age_seconds),
         "user": json.dumps({"id": 9223372036854775806}, separators=(",", ":")),
         "signature": "synthetic-not-a-real-ed25519-signature",
     }
@@ -90,12 +90,20 @@ def main() -> int:
     good, username = telegram_username(a)
     print("API token getMe username:", username)
     print("Expected @PrestolKingdomsBot:", "YES" if good else "NO")
-    status, reason = runtime_status(signed_probe(a))
-    print("Signed synthetic Telegram status probe:", status or "UNAVAILABLE")
-    print("Probe result:", reason)
+    all_good = True
+    for label, age, expected_status, expected_reason in (
+        ("Fresh signed login", 0, 200, "ok"),
+        ("20-minute-old signed login", 20 * 60, 200, "ok"),
+        ("Expired 25-hour-old login", 25 * 60 * 60, 401, "telegram_launch_expired"),
+    ):
+        status, reason = runtime_status(signed_probe(a, age_seconds=age))
+        passed = (status == expected_status and reason == expected_reason)
+        print(label + ":", "PASS" if passed else "FAIL",
+              "(HTTP " + str(status or "unavailable") + ")")
+        all_good &= passed
+    print("Signed real-device policy simulation:", "PASS" if all_good else "FAIL")
     print("No account created, no real user data queried by ID, no settings changed.")
-    # For a new fake identity, status 200 recognized=false is the healthy result.
-    return 0
+    return 0 if all_good and good and hmac.compare_digest(a, b) else 1
 
 
 if __name__ == "__main__":

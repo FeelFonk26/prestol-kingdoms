@@ -1,6 +1,10 @@
 """Post-link chat UX: both platforms get a real persistent main menu."""
 import json
 import os
+import time
+import hmac
+import hashlib
+from urllib.parse import urlencode
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -68,6 +72,21 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(args["peer_id"], 45678)
         self.assertIn("Telegram и ВКонтакте связаны", args["message"])
         self.assertFalse(json.loads(args["keyboard"])["inline"])
+
+    def test_telegram_launch_with_third_party_signature_is_valid(self):
+        """Telegram now sends both hash and Ed25519 signature in initData."""
+        token = "test-token"
+        ts = int(time.time())
+        fields = {"auth_date": str(ts), "user": json.dumps({"id": 12345})}
+        check = "\\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+        key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+        signed = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+        init_data = urlencode({**fields, "hash": signed, "signature": "some-ed25519-proof"})
+        uid, signature, expires = verify_telegram_launch(init_data, token, now=ts)
+        self.assertEqual((uid, signature, expires), (12345, signed, ts + 300))
+        tampered = init_data.replace("12345", "12346")
+        with self.assertRaises(TelegramLaunchError):
+            verify_telegram_launch(tampered, token, now=ts)
 
     def test_bad_telegram_launch_has_diagnostic_without_leaking_auth(self):
         with self.assertRaises(TelegramLaunchError) as result:

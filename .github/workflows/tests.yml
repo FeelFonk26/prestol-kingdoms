@@ -41,3 +41,4 @@ jobs:
       - run: python -m compileall -q core database services handlers main.py webapp
       - run: node --check webapp/platform-auth.js && node --check webapp/shared-game.js
       - run: node tests/test_frontend_auth.cjs
+      - run: node tests/test_game_entry_ui.cjs

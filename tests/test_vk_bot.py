@@ -128,10 +128,14 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("15", army["message"])
         async with self.sessions() as db:
             from database.models.user import User
+            from database.models.army import UserArmy
+            from database.models.base import UserBase
             player = await db.get(User, -123)
+            army = await db.get(UserArmy, -123)
+            castle = await db.get(UserBase, -123)
             self.assertEqual(player.gold_coins, 1000)
-            self.assertEqual(player.army.infantry_count, 10)
-            self.assertEqual(player.base.hq_level, 1)
+            self.assertEqual(army.infantry_count, 10)
+            self.assertEqual(castle.hq_level, 1)
 
     async def test_vk_castle_without_character_stays_locked(self):
         denied = await self.action(vk_bot.VK_CASTLE, event_id=413)

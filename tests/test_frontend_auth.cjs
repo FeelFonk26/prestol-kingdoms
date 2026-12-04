@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../webapp/platform-auth.js'), 'utf8');
 
-function client(platform, reply = { token: 'server-session', account_id: 'character-one' }, status = 200) {
+function client(platform, reply = { token: 'server-session', account_id: 'character-one' }, status = 200, hash = '') {
   const calls = [];
   let ready = 0, bridge = 0;
   const window = platform === 'telegram'
@@ -16,8 +16,11 @@ function client(platform, reply = { token: 'server-session', account_id: 'charac
     : {};
   const sandbox = {
     window, URLSearchParams,
-    location: { search: platform === 'vk'
-      ? '?vk_app_id=54935736&vk_user_id=123&vk_ts=123&sign=from-vk' : '' },
+    location: {
+      search: platform === 'vk'
+        ? '?vk_app_id=54935736&vk_user_id=123&vk_ts=123&sign=from-vk' : '',
+      hash,
+    },
     fetch: async (url, init) => {
       calls.push({url, ...init});
       return {ok: status >= 200 && status < 300, status,
@@ -40,6 +43,22 @@ async function run() {
   assert.equal((await returningVK.auth.status()).recognized, true);
   assert.equal(returningVK.bridge, 1);
   assert.equal(JSON.parse(returningVK.calls[0].body).platform, 'vk');
+
+  // The official Telegram Mini App launch fragment remains signed even if
+  // telegram-web-app.js could not load in the mobile webview.
+  const signedFragment = '#tgWebAppData=' +
+    encodeURIComponent('auth_date=1775000000&hash=server-check-required&user=%7B%22id%22%3A123%7D');
+  const fallbackTG = client('anonymous', {recognized: true}, 200, signedFragment);
+  assert.equal((await fallbackTG.auth.status()).recognized, true);
+  assert.equal(JSON.parse(fallbackTG.calls[0].body).platform, 'telegram');
+  assert.match(JSON.parse(fallbackTG.calls[0].body).initData, /hash=server-check-required/);
+  const fallbackLogin = client('anonymous', undefined, 200, signedFragment);
+  assert.equal(await fallbackLogin.auth.login(), 'character-one');
+  assert.equal(fallbackLogin.calls[0].url, '/api/auth/telegram');
+
+  const unsignedFragment = client('anonymous', undefined, 200, '#tgWebAppStartParam=123');
+  await assert.rejects(() => unsignedFragment.auth.login(), /Telegram или ВКонтакте/);
+  assert.equal(unsignedFragment.calls.length, 0);
 
   const tg = client('telegram');
   assert.equal(await tg.auth.login(), 'character-one');

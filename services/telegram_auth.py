@@ -14,7 +14,13 @@ class TelegramLaunchError(ValueError):
         super().__init__("Telegram launch rejected")
 
 
-def verify_telegram_launch(query: str, bot_token: str, *, now: int | None = None, max_age: int = 300) -> tuple[int, str, int]:
+# Telegram WebViews can retain signed initData while users switch between chats
+# or resume a Mini App. Five minutes was too short for a real session.
+# HMAC is still mandatory, with a bounded maximum age of one day.
+DEFAULT_LAUNCH_MAX_AGE_SECONDS = 24 * 60 * 60
+
+
+def verify_telegram_launch(query: str, bot_token: str, *, now: int | None = None, max_age: int = DEFAULT_LAUNCH_MAX_AGE_SECONDS) -> tuple[int, str, int]:
     if not bot_token or not query or len(query) > 16384 or max_age <= 0:
         raise TelegramLaunchError("telegram_launch_invalid")
     pairs = parse_qsl(query, keep_blank_values=True, max_num_fields=100)

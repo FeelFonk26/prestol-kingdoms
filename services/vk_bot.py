@@ -471,7 +471,7 @@ async def handle_platform_message(http, message, uid, content):
             except Exception as exc:
                 logger.warning("Telegram final link notification failed: %s", type(exc).__name__)
             body, keyboard = _menu(state)
-            body = "✅ Аккаунты Telegram и ВКонтакте связаны!\n\n" + body
+            body = "✅ Аккаунты связаны! Telegram и ВКонтакте теперь используют одного героя.\n\n" + body
         elif words.startswith(VK_CANCEL + " "):
             async with AsyncSessionLocal() as db, db.begin():
                 await cancel_staged_link_from_chat(db, "vk", uid, words.split()[-1])

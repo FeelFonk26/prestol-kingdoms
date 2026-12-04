@@ -36,7 +36,8 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         menu = ready_reply_keyboard()
         self.assertTrue(menu.is_persistent)
         self.assertTrue(menu.resize_keyboard)
-        self.assertEqual(menu.keyboard[0][0].web_app.url, settings.MINI_APP_URL)
+        self.assertIsNone(menu.keyboard[0][0].web_app)
+        # Plain chat button is intentional: reply-keyboard web_app has no signed initData.
         self.assertGreaterEqual(len(menu.keyboard), 4)
         buttons = [b.text for row in menu.keyboard for b in row]
         self.assertIn("🔗 Привязать ВК", buttons)

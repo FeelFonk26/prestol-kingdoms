@@ -122,7 +122,7 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         signed = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
         init_data = urlencode({**fields, "hash": signed, "signature": "some-ed25519-proof"})
         uid, signature, expires = verify_telegram_launch(init_data, token, now=ts)
-        self.assertEqual((uid, signature, expires), (12345, signed, ts + 300))
+        self.assertEqual((uid, signature, expires), (12345, signed, ts + 24 * 60 * 60))
         tampered = init_data.replace("12345", "12346")
         with self.assertRaises(TelegramLaunchError):
             verify_telegram_launch(tampered, token, now=ts)

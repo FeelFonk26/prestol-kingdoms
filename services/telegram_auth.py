@@ -22,13 +22,28 @@ def verify_telegram_launch(query: str, bot_token: str, *, now: int | None = None
     if len(params) != len(pairs):
         raise TelegramLaunchError("telegram_launch_invalid")
     signature = params.pop("hash", "")
-    # Telegram also sends an Ed25519 'signature' for third-party validation.
-    # Exclude it from the bot-token HMAC data-check-string.
-    params.pop("signature", None)
-    data = "\n".join(f"{key}={value}" for key, value in sorted(params.items()))
+    if not signature.isascii() or len(signature) != 64:
+        raise TelegramLaunchError("telegram_signature_invalid")
     secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
-    expected = hmac.new(secret, data.encode(), hashlib.sha256).hexdigest()
-    if not signature.isascii() or not hmac.compare_digest(expected, signature):
+
+    def valid_hmac(fields: dict[str, str]) -> bool:
+        check_string = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
+        expected = hmac.new(secret, check_string.encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, signature)
+
+    # Telegram's bot-token instructions specify all received fields except
+    # 'hash'; this includes the independent Ed25519 'signature' field.
+    # Older Mini App implementations calculate the HMAC without that optional
+    # field. Both algorithms require a valid HMAC produced using THIS bot's
+    # secret; no unsigned identity is ever accepted. The Ed25519 signature
+    # is never used as proof of login without Telegram's public-key check.
+    complete_match = valid_hmac(params)
+    without_ed25519 = dict(params)
+    without_ed25519.pop("signature", None)
+    legacy_match = (
+        "signature" in params and valid_hmac(without_ed25519)
+    )
+    if not (complete_match or legacy_match):
         raise TelegramLaunchError("telegram_signature_invalid")
     try:
         timestamp = int(params["auth_date"])

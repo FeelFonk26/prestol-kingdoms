@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ПРЕСТОЛ — интеграционная версия</title>
+<title>ПРЕСТОЛ | Война королевств</title>
 <link rel="stylesheet" href="style.css">
 <style>
 [hidden]{display:none!important}
@@ -15,6 +15,18 @@
 #game-nav{overflow-x:auto;white-space:nowrap}
 #game-nav .nav-btn{min-width:64px;padding:9px 5px;font-size:12px}
 @media(max-width:430px){.top-header{padding:10px!important}.currency-chip{font-size:12px!important}.user-meta{font-size:14px!important}#auth-panel{padding:14px!important}}
+#auth-panel {padding:18px 15px!important;display:flex;flex-direction:column;gap:16px}
+#auth-panel .entry-hero {border-radius:24px;padding:24px 20px;color:#fff;background:linear-gradient(140deg,#111e39,#2b3167 62%,#704c27);box-shadow:0 14px 25px rgba(18,33,65,.25);text-align:center}
+.entry-emblem{font-size:40px;line-height:1.1;display:block;margin-bottom:8px}
+.entry-hero h1{font-size:22px;margin:0;font-weight:800;letter-spacing:.03em;color:white}
+.entry-hero p{font-size:13px;color:#e6e9f9;margin:8px 0 0}
+#auth-panel .entry-card {background:#fff;border-radius:22px;padding:18px 15px;box-shadow:0 8px 25px rgba(27,42,81,.08)}
+#auth-panel .entry-card p{line-height:1.48}
+#auth-panel #status {background:#eef1fa;border-radius:14px;padding:12px 14px;font-size:14px;color:#243259;line-height:1.5}
+#auth-panel #auth-error {background:#fff2ea;border:1px solid #efc39f;border-radius:18px;padding:16px;color:#553520}
+#auth-panel #auth-error p{margin:8px 0}
+#auth-panel .entry-card .btn{margin:10px 0}
+@media(max-width:430px){#auth-panel{padding:12px!important}.entry-hero h1{font-size:19px}}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://unpkg.com/@vkontakte/vk-bridge@2.15.10/dist/browser.min.js"></script>
@@ -23,9 +35,19 @@
 <div class="app-container" id="app-container" style="display:flex">
 <header class="top-header"><div class="user-meta"><span id="user-name">ПРЕСТОЛ</span><span id="empire-rank"></span></div>
 <div class="currency-group"><span class="currency-chip gold-chip">🪙 <span id="gold-val">—</span></span><span class="currency-chip diamond-chip">💎 <span id="diamond-val">—</span></span></div></header>
-<section style="padding:16px" id="auth-panel">
-<p id="status" role="status" aria-live="polite" style="overflow-wrap:anywhere">Проверяем персонажа…</p>
-<div id="chat-entry" hidden style="padding:12px 0">
+<section id="auth-panel">
+<div class="entry-hero">
+  <span class="entry-emblem" aria-hidden="true">👑</span>
+  <h1>ПРЕСТОЛ</h1>
+  <p>Война королевств · Один герой в Telegram и ВКонтакте</p>
+</div>
+<p id="status" role="status" aria-live="polite">Проверяем персонажа…</p>
+<div id="auth-error" hidden>
+  <strong>🔒 Не удалось подтвердить вход</strong>
+  <p>Твой персонаж никуда не пропал. Закрой это окно и открой игру заново через кнопку «Играть» в боте. Не создавай второго героя.</p>
+  <button class="btn btn-secondary" id="retry-auth" type="button">🔄 Проверить вход повторно</button>
+</div>
+<div id="chat-entry" class="entry-card" hidden>
   <p>👑 <strong>ПРЕСТОЛ | Война королевств</strong></p>
   <p>Новый игрок? Создай своего героя. Уже играешь в другом приложении? Привяжи аккаунт, чтобы сохранить прогресс.</p>
   <div id="entry-choices">
@@ -44,7 +66,7 @@
   </div>
   <p id="chat-guidance" hidden>ВКонтакте: сообщество «ПРЕСТОЛ» → Сообщения → Начать. Telegram: @PrestolKingdomsBot → /start.</p>
   <a class="btn btn-gold" id="chat-link" href="https://t.me/PrestolKingdomsBot" rel="noopener" target="_blank" hidden>📲 Открыть сообщения бота</a>
-  <button class="btn btn-secondary" id="retry-auth" type="button">🔄 Я создал или привязал — проверить вход</button>
+  <button class="btn btn-secondary" id="retry-entry" type="button">🔄 Я создал или привязал — проверить вход</button>
 </div>
 <button class="btn btn-gold" id="login" hidden>Войти</button>
 <p id="connected-platforms" hidden role="status" aria-live="polite"></p>

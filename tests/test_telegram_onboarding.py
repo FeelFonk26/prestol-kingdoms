@@ -61,12 +61,16 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
             lookup.return_value = EntryState("ready", "Воин", "account-1")
             await cmd_start(event, None)
         self.assertIn("С возвращением", answer.await_args.args[0])
-        btn = answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
-        self.assertEqual(btn.web_app.url, settings.MINI_APP_URL)
-        self.assertEqual(
-            answer.await_args.kwargs["reply_markup"].inline_keyboard[1][1].callback_data,
-            "onb:issue"
-        )
+        markup = answer.await_args.kwargs["reply_markup"]
+        self.assertTrue(markup.is_persistent)
+        self.assertEqual(markup.keyboard[0][0].text, "👑 Играть")
+        self.assertEqual(markup.keyboard[0][0].web_app.url, settings.MINI_APP_URL)
+        self.assertIn("👤 Профиль", [
+            item.text for row in markup.keyboard for item in row
+        ])
+        self.assertIn("🔗 Привязать ВК", [
+            item.text for row in markup.keyboard for item in row
+        ])
 
     async def test_help_requires_no_existing_character(self):
         event = message("/help")

@@ -157,6 +157,33 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         payload = urlencode({**fields, "hash": digest})
         self.assertEqual(verify_telegram_launch(payload, token, now=ts)[0], 34567)
 
+    def test_resumed_telegram_webview_remains_valid_for_one_day(self):
+        """The bug on Android was a valid Telegram launch older than 5 minutes."""
+        token = "test-token"
+        launch = 1796400000
+        fields = {"auth_date": str(launch), "user": json.dumps({"id": 12345})}
+        check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+        key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+        fields["hash"] = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+        payload = urlencode(fields)
+
+        # Reopening an existing Telegram WebView after 20 minutes is legitimate.
+        uid, _, expires = verify_telegram_launch(payload, token, now=launch + 20 * 60)
+        self.assertEqual(uid, 12345)
+        self.assertEqual(expires, launch + 24 * 60 * 60)
+
+        # A real time bound remains enforced.
+        with self.assertRaises(TelegramLaunchError) as result:
+            verify_telegram_launch(payload, token, now=launch + 24 * 60 * 60)
+        self.assertEqual(result.exception.code, "telegram_launch_expired")
+        with self.assertRaises(TelegramLaunchError) as result:
+            verify_telegram_launch(payload, "wrong-bot-token", now=launch + 20 * 60)
+        self.assertEqual(result.exception.code, "telegram_signature_invalid")
+
+        # Callers can opt into a tighter window for elevated security.
+        with self.assertRaises(TelegramLaunchError):
+            verify_telegram_launch(payload, token, now=launch + 301, max_age=300)
+
     def test_bad_telegram_launch_has_diagnostic_without_leaking_auth(self):
         with self.assertRaises(TelegramLaunchError) as result:
             verify_telegram_launch("auth_date=1700000000&hash=bad", "not-real-token")

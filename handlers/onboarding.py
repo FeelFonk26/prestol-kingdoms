@@ -65,7 +65,8 @@ def keyboard(state: EntryState) -> InlineKeyboardMarkup:
 def welcome(state: EntryState) -> str:
     if state.status == "ready":
         return (f"👑 <b>С возвращением, {html.escape(state.name or 'воин')}!</b>\n\n"
-                "Твоё королевство ждёт. Можешь продолжить игру или привязать ВКонтакте.")
+                "Главное меню находится под строкой ввода. Нажми «👑 Играть», "
+                "затем «🎮 Открыть королевство» для безопасного входа.")
     if state.status == "legacy":
         return (f"👑 <b>Мы нашли твоего персонажа, {html.escape(state.name or 'воин')}!</b>\n\n"
                 "Продолжи игру, чтобы восстановить связь с аккаунтом, сохранив "

@@ -8,9 +8,9 @@ const html = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.html'),
 const source = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.js'), 'utf8');
 
 function gameFixture({recognized = true, profileFailure = false} = {}) {
-  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
-  const elements = new Map(ids.map(id => [id, {
-    id, hidden: html.includes('id="' + id + '" hidden'),
+  const tags = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)];
+  const elements = new Map(tags.map(match => [match[1], {
+    id: match[1], hidden: /\bhidden(?:\s|>|=)/.test(match[0]),
     disabled: false, style: {}, dataset: {}, textContent: '',
     addEventListener: () => {}, replaceChildren: () => {},
     append: () => {}, classList: {toggle: () => {}},

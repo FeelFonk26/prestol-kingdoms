@@ -55,8 +55,28 @@ window.PrestolAuth = (() => {
   // Identity probe validates the platform signature server-side. It is
   // intentionally read-only so a first-time visitor can enter a linking
   // code before we create any character.
+  // The Telegram client passes signed launch data in the URL fragment.
+  // When telegram-web-app.js is blocked or unavailable in the mobile WebView,
+  // read that original signed value directly. Never trust initDataUnsafe, a
+  // user ID or a custom URL parameter without a server-validated HMAC.
+  function telegramLaunchData() {
+    const app = window.Telegram?.WebApp;
+    if (typeof app?.initData === 'string' && app.initData) {
+      app.ready?.();
+      return app.initData;
+    }
+    for (const fragment of [location.hash?.slice(1), location.search?.slice(1)]) {
+      if (!fragment) continue;
+      const raw = new URLSearchParams(fragment).get('tgWebAppData');
+      if (raw && raw.length <= 16384) {
+        app?.ready?.();
+        return raw;
+      }
+    }
+    return null;
+  }
   async function status() {
-    const tg = window.Telegram?.WebApp;
+    const initData = telegramLaunchData();
     const query = new URLSearchParams(location.search);
     if (query.has('vk_app_id') && query.has('sign')) {
       const bridge = window.vkBridge;
@@ -64,15 +84,14 @@ window.PrestolAuth = (() => {
       await bridge.send('VKWebAppInit');
       return request('status', {platform:'vk', launch_params:location.search});
     }
-    if (tg?.initData) {
-      tg.ready();
-      return request('status', {platform:'telegram', initData:tg.initData});
+    if (initData) {
+      return request('status', {platform:'telegram', initData});
     }
     throw new Error('Откройте игру через Telegram или ВКонтакте');
   }
 
   async function login() {
-    const tg = window.Telegram?.WebApp;
+    const initData = telegramLaunchData();
     const query = new URLSearchParams(location.search);
     let result;
     if (query.has('vk_app_id') && query.has('sign')) {
@@ -80,9 +99,8 @@ window.PrestolAuth = (() => {
       if (!bridge?.send) throw new Error('VK Bridge недоступен');
       await bridge.send('VKWebAppInit');
       result = await request('vk', {launch_params: location.search});
-    } else if (tg?.initData) {
-      tg.ready();
-      result = await request('telegram', {initData: tg.initData});
+    } else if (initData) {
+      result = await request('telegram', {initData});
     } else {
       throw new Error('Откройте игру через Telegram или ВКонтакте');
     }
@@ -92,16 +110,15 @@ window.PrestolAuth = (() => {
   }
 
   async function registrationCredentials() {
-    const tg = window.Telegram?.WebApp;
+    const initData = telegramLaunchData();
     const query = new URLSearchParams(location.search);
     if (query.has('vk_app_id') && query.has('sign')) {
       if (!window.vkBridge?.send) throw new Error('ВКонтакте недоступен');
       await window.vkBridge.send('VKWebAppInit');
       return {platform:'vk', launch_params:location.search};
     }
-    if (tg?.initData) {
-      tg.ready();
-      return {platform:'telegram', initData:tg.initData};
+    if (initData) {
+      return {platform:'telegram', initData};
     }
     throw new Error('Откройте игру через Telegram или ВКонтакте');
   }

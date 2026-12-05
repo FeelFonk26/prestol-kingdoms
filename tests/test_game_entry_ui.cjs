@@ -123,7 +123,7 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   assert.match(html, /id="free-badge"[^>]*>FREE</);
   assert.match(html, /\.wheel-controls\s*\.btn\s*\{[^}]*white-space:normal/);
   assert.match(html, /\.guide-scroll\s*\{[^}]*overflow-y:auto/);
-  assert.match(html, /#game-status:not\(:empty\)\s*\{[^}]*top:calc\(12px/);
+  assert.match(html, /#game-status:not\(:empty\)\s*\{[^}]*top:calc\(72px/);
 
   const claimedStreak = gameFixture({claimedDaily:true});
   await claimedStreak.open();

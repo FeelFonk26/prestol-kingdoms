@@ -25,7 +25,7 @@ def ready_reply_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text=TG_PROFILE), KeyboardButton(text=TG_CASTLE)],
             [KeyboardButton(text=TG_ARMY), KeyboardButton(text=TG_MARKET)],
             [KeyboardButton(text=TG_DAILY), KeyboardButton(text=TG_RATING)],
-            [KeyboardButton(text=TG_LINK), KeyboardButton(text=TG_REQUESTS)],
+            [KeyboardButton(text=TG_LINK)],
             [KeyboardButton(text=TG_MENU)],
         ],
         resize_keyboard=True, is_persistent=True,

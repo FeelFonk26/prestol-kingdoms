@@ -48,6 +48,9 @@ window.PrestolAuth = (() => {
       error.status = response.status;
       error.code = code;
       error.reason = reason;
+      if (reason === 'telegram_launch_expired') {
+        error.message += ' ' + telegramLaunchDiagnostics(response.headers?.get?.('Date'));
+      }
       throw error;
     }
     return response.status === 204 ? null : response.json();
@@ -59,21 +62,81 @@ window.PrestolAuth = (() => {
   // When telegram-web-app.js is blocked or unavailable in the mobile WebView,
   // read that original signed value directly. Never trust initDataUnsafe, a
   // user ID or a custom URL parameter without a server-validated HMAC.
-  function telegramLaunchData() {
-    const app = window.Telegram?.WebApp;
-    if (typeof app?.initData === 'string' && app.initData) {
-      app.ready?.();
-      return app.initData;
+  // The SDK may retain yesterday's initData when Android reuses a WebView,
+  // while Telegram supplies fresh signed tgWebAppData for this launch in the
+  // URL fragment. Never accept an unsigned user ID as authentication.
+  function telegramLaunchSources() {
+    const sources = [];
+    function add(label, data) {
+      if (typeof data !== 'string' || !data || data.length > 16384) return;
+      const params = new URLSearchParams(data);
+      const rawDate = params.get('auth_date');
+      const authDate = /^\\d{1,12}$/.test(rawDate || '') ? Number(rawDate) : 0;
+      const hash = params.get('hash');
+      // The SDK's value is still returned to the backend for verification even
+      // if fields are malformed. Never repair or rewrite the signed payload.
+      let claimedUserId = null;
+      try {
+        const user = JSON.parse(params.get('user') || '{}');
+        if (typeof user.id === 'number' && Number.isSafeInteger(user.id) && user.id > 0) {
+          claimedUserId = String(user.id);
+        }
+      } catch (_) {}
+      sources.push({label, data, authDate, claimedUserId, hasHash: Boolean(hash)});
     }
-    for (const fragment of [location.hash?.slice(1), location.search?.slice(1)]) {
+    const app = window.Telegram?.WebApp;
+    add('SDK', app?.initData);
+    for (const [label, fragment] of [
+      ['URL', location.hash?.slice(1)], ['URL query', location.search?.slice(1)]
+    ]) {
       if (!fragment) continue;
       const raw = new URLSearchParams(fragment).get('tgWebAppData');
-      if (raw && raw.length <= 16384) {
-        app?.ready?.();
-        return raw;
+      if (raw) add(label, raw);
+    }
+    return sources;
+  }
+
+  function telegramLaunchData() {
+    const sources = telegramLaunchSources();
+    const sdk = sources.find(item => item.label === 'SDK');
+    const url = sources.find(item => item.label === 'URL') ||
+      sources.find(item => item.label === 'URL query');
+    const app = window.Telegram?.WebApp;
+    app?.ready?.();
+    if (sdk && url && sdk.data !== url.data) {
+      // Pick fresh signed launch bytes only when the *claimed* identity agrees.
+      // The server still verifies Telegram's HMAC for the selected candidate.
+      // A pasted URL for a different account can never displace the SDK.
+      if (sdk.hasHash && url.hasHash && sdk.claimedUserId &&
+          sdk.claimedUserId === url.claimedUserId &&
+          url.authDate > sdk.authDate) {
+        return url.data;
       }
     }
-    return null;
+    return sdk?.data || url?.data || null;
+  }
+
+  function telegramLaunchDiagnostics(serverDate) {
+    // Do not reveal signed payloads, user IDs, hashes, bot tokens or URLs.
+    const sources = telegramLaunchSources();
+    const now = Date.now() / 1000;
+    const age = source => {
+      if (!source.authDate) return 'дата не найдена';
+      const minutes = Math.floor((now - source.authDate) / 60);
+      if (minutes < -5) return 'дата в будущем';
+      if (minutes < 60) return Math.max(0, minutes) + ' мин.';
+      return Math.floor(minutes / 60) + ' ч.';
+    };
+    const parts = sources.map(source => source.label + ': ' + age(source));
+    if (serverDate) {
+      const serverMs = Date.parse(serverDate);
+      if (Number.isFinite(serverMs)) {
+        const diff = Math.round((serverMs - Date.now()) / 60000);
+        if (Math.abs(diff) > 5) parts.push('часы сервера отличаются на ' + diff + ' мин.');
+      }
+    }
+    return parts.length ? 'Диагностика (без личных данных): ' + parts.join('; ') + '.' :
+      'Диагностика: данные Telegram отсутствуют.';
   }
   async function status() {
     const initData = telegramLaunchData();

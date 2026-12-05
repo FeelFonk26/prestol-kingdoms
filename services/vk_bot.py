@@ -80,8 +80,13 @@ def _text_button(label, *, color="primary", payload=None):
     return {"action": action, "color": color}
 
 
-def _url_button(label, url):
-    return {"action": {"type": "open_link", "label": label, "link": url}}
+def _url_button(label, url, *, color=None):
+    button = {"action": {"type": "open_link", "label": label, "link": url}}
+    # VK clients may apply the positive color to open_link, but clients
+    # differ; it remains a direct Mini App link regardless of styling.
+    if color is not None:
+        button["color"] = color
+    return button
 
 
 def _keyboard(*rows, inline=True):
@@ -127,13 +132,15 @@ def _menu(state):
             f"👑 С возвращением, {state.name or 'воин'}!\n"
             "Твоё королевство готово. Главное меню теперь всегда под полем сообщения.",
             _keyboard(
-                _url_button("🎮 Играть", f"https://vk.com/app{settings.VK_APP_ID}"),
+                _url_button("🎮 Играть", f"https://vk.com/app{settings.VK_APP_ID}",
+                            color="positive"),
                 [_text_button(VK_PROFILE), _text_button(VK_CASTLE),
                  _text_button(VK_ARMY)],
                 [_text_button(VK_MARKET), _text_button(VK_DAILY),
                  _text_button(VK_VIP)],
                 [_text_button(VK_RECHARGE), _text_button(VK_TOP),
                  _text_button(VK_LINK_TG)],
+                _text_button(VK_MENU, color="secondary"),
                 inline=False,
             )
         )

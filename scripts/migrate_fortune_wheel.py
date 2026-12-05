@@ -14,16 +14,17 @@ from database.models import user, base, army, market, battle, group, platform_id
 
 
 async def main(apply: bool):
-    table = Base.metadata.tables["fortune_wheel_state"]
+    tables = [Base.metadata.tables[name] for name in ("fortune_wheel_state", "daily_streak_state")]
     async with engine.begin() as connection:
-        exists = await connection.run_sync(lambda sync: inspect(sync).has_table(table.name))
-        if exists:
-            print("fortune_wheel_state already exists; nothing to do")
-        elif not apply:
-            print("Pending: create fortune_wheel_state (account_id, last_free_spin_at). Pass --apply to execute.")
-        else:
-            await connection.run_sync(lambda sync: table.create(sync, checkfirst=True))
-            print("Created fortune_wheel_state; existing characters and balances unchanged")
+        for table in tables:
+            exists = await connection.run_sync(lambda sync: inspect(sync).has_table(table.name))
+            if exists:
+                print(table.name + " already exists; nothing to do")
+            elif not apply:
+                print("Pending: create " + table.name + ". Pass --apply to execute.")
+            else:
+                await connection.run_sync(lambda sync: table.create(sync, checkfirst=True))
+                print("Created " + table.name + "; existing characters and balances unchanged")
     await engine.dispose()
 
 

@@ -102,6 +102,18 @@
 #game-nav .nav-label{font-size:10px;font-weight:750}
 #main-content{padding-bottom:calc(115px + env(safe-area-inset-bottom,0px))}
 @media(max-width:375px){.top-header .currency-chip{font-size:11px;padding:4px}.currency-chip .clay-currency-icon{width:20px;height:20px}.profile-avatar{width:34px;height:34px}.quick-actions button img{width:39px;height:39px}#game-nav .nav-icon img{width:32px;height:32px}}
+
+#wheel-overlay{position:fixed;inset:0;z-index:120;background:#111827c9;display:grid;place-items:center;padding:15px}
+.wheel-dialog{position:relative;width:min(100%,420px);max-height:90vh;overflow-y:auto;background:#fff;border-radius:25px;padding:18px 14px 22px;text-align:center;box-shadow:0 20px 70px #0007}
+.wheel-dialog h2{margin:2px 0 5px;color:#17243d;font-size:21px}
+.wheel-dialog p{font-size:13px;color:#5c6475}
+.wheel-close{position:absolute;top:8px;right:10px;border:0;border-radius:50%;background:#eef1f7;font-size:22px;width:34px;height:34px}
+.wheel-viewport{position:relative;width:min(70vw,290px);height:min(70vw,290px);margin:14px auto}
+#wheel-canvas{width:100%;height:100%;display:block;transition:transform 4.2s cubic-bezier(.12,.75,.13,1);border-radius:50%;box-shadow:0 6px 20px #0003}
+.wheel-pointer{position:absolute;top:-12px;left:50%;transform:translateX(-50%);z-index:2;color:#d49413;font-size:31px;text-shadow:0 2px 2px #fff}
+.wheel-controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.wheel-controls button{flex:1;min-width:120px}
+#wheel-result{font-weight:800;color:#193a58;min-height:20px}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://unpkg.com/@vkontakte/vk-bridge@2.15.10/dist/browser.min.js"></script>
@@ -159,6 +171,6 @@
     </div>
   </details>
 </section>
-<section id="quick-actions" hidden class="quick-actions"><button id="quick-daily" type="button"><img src="assets/streak.png" alt=""><strong>Бонус дня</strong><small id="quick-daily-status">Проверяем…</small></button><button id="quick-wheel" type="button" disabled><img src="assets/wheel.png" alt=""><strong>Колесо фортуны</strong><small>Временно недоступно</small></button><button id="quick-guide" type="button"><img src="assets/scroll.png" alt=""><strong>Как играть</strong><small>Руководство</small></button></section><details id="quick-guide-panel" hidden><summary>Руководство королевства</summary><p>Развивай цитадель, собирай золото в шахте, укрепляй стены и обучай войска. Забирай ежедневную награду и следи за защитой крепости.</p></details><main id="main-content" class="main-content" hidden></main>
+<section id="quick-actions" hidden class="quick-actions"><button id="quick-daily" type="button"><img src="assets/streak.png" alt=""><strong>Бонус дня</strong><small id="quick-daily-status">Проверяем…</small></button><button id="quick-wheel" type="button"><img src="assets/wheel.png" alt=""><strong>Колесо фортуны</strong><small id="quick-wheel-status">Бесплатный шанс</small></button><button id="quick-guide" type="button"><img src="assets/scroll.png" alt=""><strong>Как играть</strong><small>Руководство</small></button></section><details id="quick-guide-panel" hidden><summary>Руководство королевства</summary><p>Развивай цитадель, собирай золото в шахте, укрепляй стены и обучай войска. Забирай ежедневную награду и следи за защитой крепости.</p></details><section id="wheel-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="wheel-title"><div class="wheel-dialog"><button id="wheel-close" class="wheel-close" aria-label="Закрыть колесо" type="button">×</button><h2 id="wheel-title">🎡 Колесо фортуны</h2><p>Один бесплатный шанс каждые 24 часа. Дополнительный за 5 💎.</p><div class="wheel-viewport"><span class="wheel-pointer" aria-hidden="true">▼</span><canvas id="wheel-canvas" width="600" height="600" aria-label="Восемь призов колеса фортуны"></canvas></div><p id="wheel-result" role="status"></p><div class="wheel-controls"><button class="btn btn-gold" id="wheel-free" type="button">🎁 Крутить бесплатно</button><button class="btn btn-secondary" id="wheel-paid" type="button">💎 Крутить за 5</button></div></div></section><main id="main-content" class="main-content" hidden></main>
 <nav class="bottom-nav" id="game-nav" hidden><button class="nav-btn active" data-tab="tab-base"><span class="nav-icon" aria-hidden="true"><img src="assets/castle.png" alt=""></span><span class="nav-label">Крепость</span></button><button class="nav-btn" data-tab="tab-army"><span class="nav-icon" aria-hidden="true"><img src="assets/hq_palace.png" alt=""></span><span class="nav-label">Казармы</span></button><button class="nav-btn" data-tab="tab-rewards"><span class="nav-icon" aria-hidden="true"><img src="assets/streak.png" alt=""></span><span class="nav-label">Награды</span></button><button class="nav-btn" data-tab="tab-raids"><span class="nav-icon" aria-hidden="true"><img src="assets/swords.png" alt=""></span><span class="nav-label">Рейды</span></button><button class="nav-btn" data-tab="tab-market"><span class="nav-icon" aria-hidden="true"><img src="assets/market_stall.png" alt=""></span><span class="nav-label">Рынок</span></button></nav>
 </div></body></html>

@@ -19,6 +19,7 @@ from services.chat_onboarding import (
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
     approve_link_from_source, owner_requests, reject_owner_request, profile_from_chat,
     begin_registration, waiting_for_registration_name, propose_registration,
+    pending_link_for_target,
     confirm_registration, cancel_registration,
 )
 from services.platform_accounts import AccountConflict
@@ -67,6 +68,7 @@ VK_TOP_CASTLE = "🏰 Крепости"
 VK_CONFIRM = "✅ Подтвердить привязку"
 VK_CANCEL = "❌ Отмена"
 VK_MENU = "↩️ В меню"
+VK_CHECK_LINK = "🔄 Проверить привязку"
 VK_CODE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 VK_REF = re.compile(r"^bind_([A-Za-z0-9_-]{43})$")
 
@@ -91,6 +93,36 @@ def _keyboard(*rows, inline=True):
 
 
 def _menu(state):
+    if state.status == "awaiting_owner":
+        return (
+            "⏳ <b>Привязка ещё НЕ завершена</b>\n\n"
+            f"👑 Найден герой: {state.name or 'Воин'}\n\n"
+            "✅ Ты подтвердил запрос во ВКонтакте.\n"
+            "🔐 Теперь владелец героя должен подтвердить его в Telegram.\n\n"
+            "Открой личные сообщения @PrestolKingdomsBot, нажми "
+            "«📩 Запросы привязки» и «✅ Разрешить №1». "
+            "Лишь после этого герой откроется здесь.\n\n"
+            "Не создавай второго персонажа. Код действует 5 минут.",
+            _keyboard(
+                _url_button("📲 Открыть Telegram", "https://t.me/PrestolKingdomsBot"),
+                _text_button(VK_CHECK_LINK),
+                inline=True,
+            ),
+        )
+    if state.status == "awaiting_target":
+        return (
+            "🔗 <b>Привязка начата, но не подтверждена</b>\n\n"
+            f"👑 Найден герой: {state.name or 'Воин'}\n"
+            "Подтверди запрос в этом чате, затем разреши его в Telegram.\n"
+            "Нового персонажа создавать не нужно.",
+            _keyboard(
+                _text_button(VK_CONFIRM, payload={
+                    "link_action": "confirm", "ref": state.request_ref,
+                }),
+                _text_button(VK_CHECK_LINK),
+                inline=True,
+            ),
+        )
     if state.status == "ready":
         return (
             f"👑 С возвращением, {state.name or 'воин'}!\n"
@@ -212,7 +244,7 @@ async def handle_platform_message(http, message, uid, content):
     except (ValueError, TypeError):
         pass
     normal = words.casefold()
-    start = {"/start", "start", "начать", "играть", "меню", "помощь", "/help", VK_MENU.casefold()}
+    start = {"/start", "start", "начать", "играть", "меню", "помощь", "/help", VK_MENU.casefold(), VK_CHECK_LINK.casefold()}
     try:
         # A vk.me/club<ID>?ref=bind_TOKEN link passes 'ref' in the trusted
         # message_new event when the player presses Start in the VK chat.
@@ -235,6 +267,10 @@ async def handle_platform_message(http, message, uid, content):
         elif normal in start:
             async with AsyncSessionLocal() as db:
                 state = await entry_state(db, "vk", uid)
+                if state.status != "ready":
+                    pending = await pending_link_for_target(db, "vk", uid)
+                    if pending is not None:
+                        state = pending
             body, keyboard = _menu(state)
         elif words == VK_CREATE:
             async with AsyncSessionLocal() as db, db.begin():
@@ -464,9 +500,12 @@ async def handle_platform_message(http, message, uid, content):
                 name = (str(person.get("first_name", "")) + " " + str(person.get("last_name", ""))).strip()
                 await notify_telegram_owner(http, source_id, uid, name, state.request_ref)
             except Exception as exc:
+                # A failed Telegram notification must never silently pretend
+                # that both sides have approved. The owner can still approve
+                # through the bot's persistent "Requests" menu.
                 logger.warning("Telegram link approval notification failed: %s", type(exc).__name__)
-            body = "✅ Запрос сохранён. Заверши привязку в исходном боте, подтвердив запрос владельца."
-            keyboard = _keyboard(_text_button(VK_MENU))
+            body, keyboard = _menu(state)
+            body = "✅ Запрос сохранён. Это только первый шаг!\n\n" + body
         elif words == "Запросы привязки":
             async with AsyncSessionLocal() as db:
                 requests = await owner_requests(db, "vk", uid)

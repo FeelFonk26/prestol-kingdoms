@@ -383,7 +383,7 @@ async def handle_platform_message(http, message, uid, content):
                     payload={"game_action": "market_cancel" if mine else "market_buy",
                              "listing_id": listing.id}
                 ))
-            keyboard = _keyboard(*buttons, _text_button(VK_MENU, color="secondary"))
+            keyboard = _keyboard(*buttons) if buttons else _menu(ready)[1]
         elif (words in (VK_DAILY, "🎁 Ежедневная награда") or game_payload or
               normal.split(" ", 1)[0] in ("/sell", "/buy", "/cancel_sell")):
             request_id = verified_vk_action_id(uid, message)
@@ -429,7 +429,6 @@ async def handle_platform_message(http, message, uid, content):
                 _text_button("✅ 2 дня · 100 💎", payload={"game_action":"buy_vip","plan_key":"2d"}),
                 _text_button("✅ 7 дней · 300 💎", payload={"game_action":"buy_vip","plan_key":"7d"}),
                 _text_button("✅ 28 дней · 1000 💎", payload={"game_action":"buy_vip","plan_key":"28d"}),
-                _text_button(VK_MENU),
             )
         elif words == VK_TOP:
             body = "🏆 Рейтинг королевств\n\nВыбери, что сравниваем:"
@@ -461,7 +460,6 @@ async def handle_platform_message(http, message, uid, content):
             keyboard = _keyboard(
                 _text_button("✅ Восстановить 1 рог · 3 💎",
                              payload={"game_action":"recharge_horn"}),
-                _text_button(VK_MENU),
             )
         elif words == VK_LINK_TG:
             async with AsyncSessionLocal() as db, db.begin():

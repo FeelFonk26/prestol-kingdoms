@@ -69,9 +69,11 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("👤 Профиль", [
             item.text for row in markup.keyboard for item in row
         ])
-        self.assertIn("🔗 Привязать ВК", [
+        self.assertIn("🔗 Привязка", [
             item.text for row in markup.keyboard for item in row
         ])
+        self.assertEqual([len(row) for row in markup.keyboard], [1, 3, 3, 3, 1])
+        self.assertEqual(markup.keyboard[-1][0].text, "🏠 Главное меню")
 
     async def test_help_requires_no_existing_character(self):
         event = message("/help")

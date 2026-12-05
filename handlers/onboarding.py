@@ -119,7 +119,7 @@ async def send_entry(message: Message, argument: str = "") -> None:
             ]), parse_mode="HTML"
         )
         return
-    async with AsyncSessionLocal() as db, db.begin():
+    async with AsyncSessionLocal.begin() as db:
         state = await entry_state(db, "telegram", who)
         if state.status != "ready":
             pending = await pending_link_for_target(db, "telegram", who)

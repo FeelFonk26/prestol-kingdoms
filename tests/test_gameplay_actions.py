@@ -65,6 +65,52 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(another["gold"], 1500)
             self.assertEqual(another["diamonds"], diamonds)
 
+    async def test_wheel_free_spin_is_once_per_day_and_replay_safe(self):
+        from unittest.mock import patch
+        body = {"request_id": str(uuid4()), "action": "spin_wheel", "paid": False}
+        async with self.sessions() as db, db.begin():
+            with patch("services.gameplay_actions.secrets.randbelow", return_value=0):
+                first = await execute_action(db, self.account, body)
+            self.assertTrue(first["ok"])
+            self.assertEqual(first["prize_index"], 0)
+            self.assertEqual(first["gold"], 2000)
+        async with self.sessions() as db, db.begin():
+            self.assertEqual(await execute_action(db, self.account, body), first)
+            second = await execute_action(db, self.account, {
+                "request_id": str(uuid4()), "action": "spin_wheel", "paid": False})
+            self.assertFalse(second["ok"])
+            self.assertEqual(second["gold"], 2000)
+
+    async def test_wheel_paid_spin_charges_once_and_awards_correct_troops(self):
+        from unittest.mock import patch
+        body = {"request_id": str(uuid4()), "action": "spin_wheel", "paid": True}
+        async with self.sessions() as db, db.begin():
+            with patch("services.gameplay_actions.secrets.randbelow", return_value=2):
+                result = await execute_action(db, self.account, body)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["prize_index"], 2)
+            self.assertEqual(result["troops"], 65)
+            self.assertEqual(result["diamonds"], 20)
+        async with self.sessions() as db, db.begin():
+            self.assertEqual(await execute_action(db, self.account, body), result)
+            self.assertEqual((await db.get(user.User, 123)).diamonds, 20)
+
+    async def test_wheel_paid_spin_rejects_insufficient_diamonds(self):
+        async with self.sessions() as db, db.begin():
+            (await db.get(user.User, 123)).diamonds = 0
+        async with self.sessions() as db, db.begin():
+            result = await execute_action(db, self.account, {
+                "request_id": str(uuid4()), "action": "spin_wheel", "paid": True})
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["diamonds"], 0)
+
+    async def test_wheel_rejects_invalid_paid_flag(self):
+        async with self.sessions() as db, db.begin():
+            for flag in ("true", 1, None):
+                with self.assertRaises(ValueError):
+                    await execute_action(db, self.account, {
+                        "request_id": str(uuid4()), "action": "spin_wheel", "paid": flag})
+
     async def test_vip_is_atomic_and_request_identity_protects_membership(self):
         async with self.sessions() as db, db.begin():
             player = await db.get(user.User, 123)

@@ -13,6 +13,71 @@ let safeChatLink = false;
 let nextOpponentCursor = null;
 const el = id => document.getElementById(id);
 let noticeTimer;
+let profileAvatarUrl = null;
+let profileAvatarAccount = null;
+let profileAvatarBlobUrl = null;
+let dialogReturnFocus = null;
+
+function safePhotoUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch (_) { return null; }
+}
+
+function showDialog(id, trigger) {
+  const dialog = el(id);
+  if (!signedIn || !dialog) return;
+  dialogReturnFocus = trigger || null;
+  dialog.hidden = false;
+  dialog.querySelector?.('button')?.focus?.();
+}
+
+function hideDialog(id) {
+  if (id === 'wheel-overlay' && wheelAnimating) return;
+  const dialog = el(id);
+  if (!dialog) return;
+  dialog.hidden = true;
+  dialogReturnFocus?.focus?.();
+  dialogReturnFocus = null;
+}
+
+async function loadProfileAvatar(platform, externalId, accountId) {
+  let photo = null;
+  if (platform === 'vk' && window.vkBridge?.send) {
+    try {
+      const vk = await window.vkBridge.send('VKWebAppGetUserInfo');
+      if (Number.isSafeInteger(Number(externalId)) && Number(vk?.id) === Number(externalId)) {
+        photo = safePhotoUrl(vk.photo_200 || vk.photo_max_orig || vk.photo_100);
+      }
+    } catch (_) { /* VK portrait permission is optional. */ }
+  }
+  if (!photo && platform === 'telegram') {
+    const tg = window.Telegram?.WebApp?.initDataUnsafe?.user;
+    if (tg && Number(tg.id) === Number(externalId))
+      photo = safePhotoUrl(tg.photo_url);
+  }
+  if (!photo && typeof PrestolAuth.avatar === 'function') {
+    try {
+      const blob = await PrestolAuth.avatar();
+      if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
+        photo = URL.createObjectURL(blob);
+        if (accountId !== profileAvatarAccount) {
+          URL.revokeObjectURL?.(photo);
+          return;
+        }
+        profileAvatarBlobUrl = photo;
+      }
+    } catch (_) { /* Portrait failures never prevent gameplay. */ }
+  }
+  if (accountId !== profileAvatarAccount) return;
+  if (photo) {
+    profileAvatarUrl = photo;
+    if (state) { state.user.photo_url = photo; renderUserProfile(); }
+  }
+}
+
 function celebrate() {
   if (typeof document.createElement !== 'function' || !document.body) return;
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -56,7 +121,9 @@ function showKingdom(ready) {
   el('main-content').hidden = !ready;
   el('game-nav').hidden = !ready;
   if (el('quick-actions')) el('quick-actions').hidden = !ready;
-  if (!ready && el('quick-guide-panel')) el('quick-guide-panel').hidden = true;
+  if (!ready) for (const id of ['guide-overlay','wheel-overlay','streak-overlay']) {
+    if (el(id)) el(id).hidden = true;
+  }
 }
 function renderUserProfile() {
   const nameEl = document.getElementById('user-name');
@@ -66,6 +133,12 @@ function renderUserProfile() {
   const avatarImg = document.getElementById('user-avatar-img');
 
   if (state.user.photo_url && avatarImg) {
+    avatarImg.onerror = () => {
+      if (avatarImg.src === state.user.photo_url) {
+        avatarImg.style.display = 'none';
+        if (avatarInitial) avatarInitial.style.display = 'flex';
+      }
+    };
     avatarImg.src = state.user.photo_url;
     avatarImg.style.display = 'block';
     if (avatarInitial) avatarInitial.style.display = 'none';
@@ -600,7 +673,8 @@ async function refresh() {
       nextStreakDay:p.next_streak_day||1,
       wheelLastFreeSpinAt:p.wheel_last_free_spin_at?Date.parse(p.wheel_last_free_spin_at):null,
       raidHorns: Number.isInteger(p.raid_horns) ? p.raid_horns : 0,
-      vipExpiresAt:p.membership_expires_at?Date.parse(p.membership_expires_at):null},
+      vipExpiresAt:p.membership_expires_at?Date.parse(p.membership_expires_at):null,
+      photo_url:profileAvatarUrl},
     base:{...p.base,turret_level:p.base.defense_turret_level,shield_until:Date.parse(p.shield_until)||null,last_collected:Date.parse(p.last_collected_at)||null},
     army:{...p.army,infantry:p.army.infantry_count,archers:p.army.archer_count,siege:p.army.siege_count}};
   const linked = state.connectedAccounts;
@@ -624,6 +698,14 @@ async function refresh() {
   renderUserProfile(); renderCitadel(); renderArmy(); renderRewards(); renderRaidStatus();
   renderInventory(p.inventory || []);
   tick();
+  if (profileAvatarAccount !== p.account_id) {
+    profileAvatarAccount = p.account_id;
+    if (profileAvatarBlobUrl && typeof URL !== 'undefined') URL.revokeObjectURL?.(profileAvatarBlobUrl);
+    profileAvatarBlobUrl = null;
+    profileAvatarUrl = null;
+    loadProfileAvatar(p.platform, p.platform_external_id, p.account_id)
+      .catch(() => {}); // A missing platform photo is not a login failure.
+  }
 }
 async function act(action,args={}) {
   if(busy || refreshing || needsRefresh || !state) return;
@@ -720,17 +802,29 @@ async function checkAccess(){
 document.addEventListener('DOMContentLoaded',()=>{
   drawFortuneWheel();
   const wheelButton=el('quick-wheel');
-  if(wheelButton)wheelButton.onclick=()=>{el('wheel-overlay').hidden=false;renderWheel();};
-  const wheelClose=el('wheel-close');
-  if(wheelClose)wheelClose.onclick=()=>{if(!wheelAnimating)el('wheel-overlay').hidden=true;};
+  if(wheelButton)wheelButton.onclick=()=>{showDialog('wheel-overlay',wheelButton);renderWheel();};
+  if(el('wheel-close'))el('wheel-close').onclick=()=>hideDialog('wheel-overlay');
   if(el('wheel-free'))el('wheel-free').onclick=()=>spinFortuneWheel(false);
   if(el('wheel-paid'))el('wheel-paid').onclick=()=>spinFortuneWheel(true);
   const quickDaily = el('quick-daily');
-  if (quickDaily) quickDaily.onclick = () => {el('streak-overlay').hidden=false;renderStreak();};
-  if(el('streak-close'))el('streak-close').onclick=()=>{el('streak-overlay').hidden=true;};
+  if (quickDaily) quickDaily.onclick = () => {showDialog('streak-overlay',quickDaily);renderStreak();};
+  if(el('streak-close'))el('streak-close').onclick=()=>hideDialog('streak-overlay');
   if(el('streak-claim'))el('streak-claim').onclick=()=>act('claim_daily');
   const quickGuide = el('quick-guide');
-  if (quickGuide) quickGuide.onclick = () => { const panel = el('quick-guide-panel'); if (panel) { panel.hidden = !panel.hidden; panel.open = !panel.hidden; } };
+  if (quickGuide) quickGuide.onclick = () => showDialog('guide-overlay',quickGuide);
+  if(el('guide-close'))el('guide-close').onclick=()=>hideDialog('guide-overlay');
+  if(el('guide-continue'))el('guide-continue').onclick=()=>hideDialog('guide-overlay');
+  for (const id of ['wheel-overlay','streak-overlay','guide-overlay']) {
+    el(id)?.addEventListener?.('click', event => {
+      if (event.target === el(id)) hideDialog(id);
+    });
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    for (const id of ['guide-overlay','streak-overlay','wheel-overlay']) {
+      if (el(id) && !el(id).hidden) { hideDialog(id); break; }
+    }
+  });
   const profileToggle = el('profile-toggle');
   if (profileToggle) profileToggle.onclick = () => {
     const details = el('account-details');

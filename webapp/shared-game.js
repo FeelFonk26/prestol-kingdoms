@@ -13,6 +13,22 @@ let safeChatLink = false;
 let nextOpponentCursor = null;
 const el = id => document.getElementById(id);
 let noticeTimer;
+function celebrate() {
+  if (typeof document.createElement !== 'function' || !document.body) return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = document.createElement('div');
+  layer.setAttribute('aria-hidden','true');
+  layer.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:10000;overflow:hidden';
+  document.body.append(layer);
+  for(let i=0;i<48;i++){
+    const piece=document.createElement('span');
+    piece.style.cssText='position:absolute;left:50%;top:30%;width:8px;height:12px;border-radius:2px;background:'+['#ffc83d','#57c785','#a78bfa','#60a5fa','#ff758f'][i%5];
+    layer.append(piece);
+    const angle=Math.random()*Math.PI*2, distance=80+Math.random()*180;
+    piece.animate?.([{transform:'translate(0,0)',opacity:1},{transform:'translate('+Math.cos(angle)*distance+'px,'+(Math.sin(angle)*distance+180)+'px) rotate(540deg)',opacity:0}],{duration:900+Math.random()*500,fill:'forwards'});
+  }
+  setTimeout(()=>layer.remove(),1600);
+}
 function notice(message) {
   // Errors during sign-in remain visible on the entry screen, while actions
   // in the loaded kingdom use an always-visible status line above the game.
@@ -511,7 +527,8 @@ async function act(action,args={}) {
     const result=await PrestolAuth.action(action,args,pending.id);
     pending=null;
     needsRefresh=true;
-    notice(result.message);
+    notice((result.ok ? '✓ ' : '✕ ') + result.message);
+    if (result.ok && /^(upgrade_|claim_daily|collect_mine|spin_wheel)/.test(action)) celebrate();
     if(action === "raid" && el("raid-report")) el("raid-report").textContent = result.message;
     try {
       await refresh();

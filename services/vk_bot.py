@@ -15,7 +15,7 @@ from database.crud.market_crud import get_active_listings, ALLOWED_ITEM_TYPES
 from services.inventory import inventory_summary
 from core.database import AsyncSessionLocal
 from services.chat_onboarding import (
-    entry_state, create_from_chat, issue_link_from_chat,
+    EntryState, entry_state, create_from_chat, issue_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
     approve_link_from_source, owner_requests, reject_owner_request, profile_from_chat,
     begin_registration, waiting_for_registration_name, propose_registration,

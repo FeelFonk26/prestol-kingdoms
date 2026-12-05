@@ -117,6 +117,7 @@ class ResetIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_complete_reset_preserves_world_and_allows_fresh_link(self):
         await self.seed_accounts()
+        await self.engine.dispose()  # close pooled test DB clients before exclusivity guard
         before = await inspect_world(self.api, self.world_id)
         self.assertGreater(before["users"], 0)
         self.assertGreater(before["game_sessions"], 0)
@@ -164,12 +165,15 @@ class ResetIntegrationTests(unittest.IsolatedAsyncioTestCase):
         before = await inspect_world(self.api, self.world_id)
         async with self.engine.begin() as db:
             await db.execute(text("CREATE TABLE public.unreviewed_data (id int)"))
+        await self.engine.dispose()
         with self.assertRaisesRegex(RuntimeError, "tables differ"):
             await inspect_world(self.api, self.world_id, apply=True)
         async with self.engine.begin() as db:
             await db.execute(text("DROP TABLE public.unreviewed_data"))
+        await self.engine.dispose()
         async with self.engine.connect() as outsider:
             await outsider.execute(text("SELECT 1"))
             with self.assertRaisesRegex(RuntimeError, "concurrent PostgreSQL"):
                 await inspect_world(self.api, self.world_id, apply=True)
+        await self.engine.dispose()
         self.assertEqual(await inspect_world(self.api, self.world_id), before)

@@ -229,6 +229,11 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Золото", response["message"])
         self.assertIn("ВКонтакте ✅", response["message"])
         self.assertIn("Telegram ❌", response["message"])
+        self.assertFalse(json.loads(response["keyboard"])["inline"])
+        for label in (vk_bot.VK_CASTLE, vk_bot.VK_ARMY):
+            info = await self.action(label, event_id=300 if label == vk_bot.VK_CASTLE else 301)
+            self.assertFalse(json.loads(info["keyboard"])["inline"])
+            self.assertNotIn("Продолжить игру", info["message"])
         async with self.sessions() as db:
             self.assertEqual((await entry_state(db, "vk", 123)).status, "ready")
 

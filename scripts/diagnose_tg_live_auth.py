@@ -94,6 +94,8 @@ def main() -> int:
     for label, age, expected_status, expected_reason in (
         ("Fresh signed login", 0, 200, "ok"),
         ("20-minute-old signed login", 20 * 60, 200, "ok"),
+        ("2-minute-future signed login", -2 * 60, 200, "ok"),
+        ("6-minute-future signed login", -6 * 60, 401, "telegram_clock_skew"),
         ("Expired 25-hour-old login", 25 * 60 * 60, 401, "telegram_launch_expired"),
     ):
         status, reason = runtime_status(signed_probe(a, age_seconds=age))

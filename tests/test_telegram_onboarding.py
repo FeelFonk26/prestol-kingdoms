@@ -177,6 +177,52 @@ class TelegramRegistrationMiddlewareRegressionTests(unittest.IsolatedAsyncioTest
             answer.assert_awaited_once()
 
 
+class TelegramOneConfirmationLinkTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+        from core.database import Base
+        from database.models import user, base, army, market, battle, group, platform_identity
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def test_vkontakte_to_telegram_one_confirmation_creates_ready_menu(self):
+        from services.chat_onboarding import (
+            create_from_chat, issue_link_from_chat, stage_link_from_chat,
+            entry_state, profile_from_chat,
+        )
+        from handlers import onboarding
+        async with self.sessions() as db, db.begin():
+            origin = await create_from_chat(db, "vk", 501)
+            token, target = await issue_link_from_chat(db, "vk", 501)
+            self.assertEqual(target, "telegram")
+            pending = await stage_link_from_chat(db, token, "telegram", 123)
+        call = MagicMock()
+        call.message.chat.type = "private"
+        call.from_user.id = 123
+        call.data = "onb:confirm:" + pending.request_ref
+        call.answer = AsyncMock()
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch("handlers.onboarding.AsyncSessionLocal", self.sessions), \
+             patch("handlers.onboarding._present_ready", new_callable=AsyncMock) as present, \
+             patch("handlers.onboarding.notify_vk_linked", new_callable=AsyncMock) as notify:
+            await onboarding.onboarding_callback(call)
+            present.assert_awaited_once()
+            self.assertIn("связаны", present.await_args.args[2])
+            self.assertEqual(present.await_args.args[1].status, "ready")
+            notify.assert_awaited_once()
+            self.assertEqual(notify.await_args.args[0], 501)
+        async with self.sessions() as db:
+            linked = await entry_state(db, "telegram", 123)
+            self.assertEqual(linked.account_id, origin.account_id)
+            self.assertEqual(linked.status, "ready")
+            self.assertEqual(await profile_from_chat(db, "vk", 501),
+                             await profile_from_chat(db, "telegram", 123))
+
 class SourceApprovalNotificationTests(unittest.IsolatedAsyncioTestCase):
     async def test_telegram_target_notifies_vk_owner_with_verified_buttons(self):
         session = MagicMock()

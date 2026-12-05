@@ -150,6 +150,7 @@ class ResetIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_wrong_stamp_or_changed_counts_never_clear_rows(self):
         await self.seed_accounts()
+        await self.engine.dispose()  # release seed DB connection before exclusive audit
         before = await inspect_world(self.api, self.world_id)
         with self.assertRaisesRegex(RuntimeError, "wrong world"):
             await inspect_world(self.api, str(uuid4()), apply=True)
@@ -162,6 +163,7 @@ class ResetIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unknown_table_or_other_connection_blocks_reset(self):
         await self.seed_accounts()
+        await self.engine.dispose()  # release seed DB connection before exclusive audit
         before = await inspect_world(self.api, self.world_id)
         async with self.engine.begin() as db:
             await db.execute(text("CREATE TABLE public.unreviewed_data (id int)"))

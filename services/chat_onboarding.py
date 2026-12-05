@@ -439,10 +439,10 @@ async def pending_link_for_target(
 ) -> EntryState | None:
     """Read-only linking progress for a recipient that has no character yet.
 
-    A target's confirmation is not an account link: the originating hero
-    must approve the request as a second independent, verified identity.
-    Show the pending state instead of misleading the player with "create hero".
-    Expired/cancelled challenges are never displayed as valid.
+    The source issues a short-lived secret and the target finishes linking
+    with one explicit confirmation. The legacy "awaiting_owner" marker means
+    a recipient already confirmed on the previous release, and can be
+    completed safely on reentry while the token is still valid.
     """
     validate_identity(platform, sender_id)
     identity = await db.get(PlatformIdentity, (platform, sender_id))

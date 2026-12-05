@@ -464,3 +464,58 @@ class AuthHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await response.json())["players"][0]["name"], "Английский король")
         response = await self.client.get("/api/player/leaderboard?mode=invalid", headers=headers)
         self.assertEqual(response.status, 400)
+
+    async def test_profile_avatar_is_private_and_bound_to_linked_telegram(self):
+        from unittest.mock import AsyncMock, patch
+        from services.profile_avatar import fetch_telegram_avatar
+        uid = 741229
+        await self.create("telegram", uid)
+        status, signed = await self.login("telegram", uid)
+        self.assertEqual(status, 200)
+        unauthorized = await self.client.get("/api/player/avatar")
+        self.assertEqual(unauthorized.status, 401)
+        avatar = b"\xff\xd8\xff" + b"image-bytes"
+        with patch("services.profile_avatar.fetch_telegram_avatar",
+                   new_callable=AsyncMock, return_value=avatar) as fetch:
+            response = await self.client.get("/api/player/avatar",
+                headers={"Authorization": "Bearer " + signed["token"]})
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.content_type, "image/jpeg")
+            self.assertEqual(await response.read(), avatar)
+            self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+            self.assertNotIn("test-token", str(response.headers))
+            fetch.assert_awaited_once_with(uid, "test-token")
+
+        with patch("services.profile_avatar.fetch_telegram_avatar",
+                   new_callable=AsyncMock, return_value=None):
+            missing = await self.client.get("/api/player/avatar",
+                headers={"Authorization": "Bearer " + signed["token"]})
+            self.assertEqual(missing.status, 204)
+
+    async def test_vkontakte_only_avatar_does_not_guess_telegram_identity(self):
+        from unittest.mock import AsyncMock, patch
+        uid = 741230
+        await self.create("vk", uid)
+        status, signed = await self.login("vk", uid)
+        self.assertEqual(status, 200)
+        pstatus, profile = await self.profile(signed["token"])
+        self.assertEqual(pstatus, 200)
+        self.assertEqual(profile["platform"], "vk")
+        self.assertEqual(profile["platform_external_id"], uid)
+        with patch("services.profile_avatar.fetch_telegram_avatar",
+                   new_callable=AsyncMock) as fetch:
+            response = await self.client.get("/api/player/avatar",
+                headers={"Authorization": "Bearer " + signed["token"]})
+            self.assertEqual(response.status, 204)
+            fetch.assert_not_awaited()
+
+    async def test_profile_avatar_rejects_untrusted_image_content(self):
+        from unittest.mock import AsyncMock, patch
+        uid = 741231
+        await self.create("telegram", uid)
+        _, signed = await self.login("telegram", uid)
+        with patch("services.profile_avatar.fetch_telegram_avatar",
+                   new_callable=AsyncMock, return_value=b"<script>fake</script>"):
+            response = await self.client.get("/api/player/avatar",
+                headers={"Authorization": "Bearer " + signed["token"]})
+            self.assertEqual(response.status, 204)

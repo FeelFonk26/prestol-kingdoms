@@ -120,13 +120,63 @@
 .streak-day:last-child{grid-column:span 3;background:#fff4d9}
 #streak-claim{width:100%}
 #wheel-result{font-weight:800;color:#193a58;min-height:20px}
+
+/* Responsive game modals: no clipped labels or screen-centred notices. */
+#game-status:not(:empty){
+  top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
+  width:max-content;max-width:min(92vw,390px);box-sizing:border-box;
+  border-radius:17px;padding:11px 15px;font-size:13px;line-height:1.4;
+  text-align:center;box-shadow:0 5px 18px #0f172a42;
+  animation:prestol-notice-in .18s ease-out;
+}
+@keyframes prestol-notice-in{from{opacity:0;transform:translate(-50%,-9px)}to{opacity:1;transform:translate(-50%,0)}}
+.wheel-dialog,.streak-dialog{box-sizing:border-box;width:min(100%,430px);padding:20px 15px 18px}
+.wheel-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
+.wheel-controls .btn{box-sizing:border-box;min-width:0;width:100%;min-height:51px;
+  display:flex;justify-content:center;align-items:center;gap:6px;
+  padding:10px 8px;line-height:1.2;font-size:clamp(12px,3.3vw,15px);
+  white-space:normal;overflow-wrap:anywhere;text-align:center}
+.wheel-controls .btn span:first-child{flex:none}
+#wheel-overlay .wheel-viewport{width:min(68vw,290px);height:min(68vw,290px)}
+@media(max-width:430px){
+  .wheel-controls{grid-template-columns:1fr;gap:8px}
+  .wheel-controls .btn{font-size:15px;min-height:48px;padding:10px 14px}
+  #wheel-overlay .wheel-viewport{width:min(67vw,265px);height:min(67vw,265px);margin:10px auto}
+}
+@media(max-height:650px){#wheel-overlay .wheel-viewport{width:min(52vw,215px);height:min(52vw,215px)}}
+#guide-overlay{position:fixed;inset:0;z-index:140;display:grid;place-items:center;
+  background:#111827b8;padding:14px;box-sizing:border-box}
+.guide-dialog{display:flex;flex-direction:column;box-sizing:border-box;
+  width:min(100%,460px);max-height:min(90dvh,780px);overflow:hidden;background:#fff;
+  border-radius:27px;padding:18px 18px 19px;box-shadow:0 20px 65px #11182755}
+.guide-header{display:flex;align-items:center;gap:12px;margin:0 0 15px;min-width:0}
+.guide-header>img{width:49px;height:49px;object-fit:contain;flex:none}
+.guide-header-copy{flex:1;min-width:0;text-align:left}
+.guide-header h2{font-size:19px;font-weight:850;line-height:1.2;color:#1d293d;margin:0 0 4px}
+.guide-header p{font-size:12px;color:#596579;line-height:1.3;margin:0}
+.guide-close{border:1px solid #e3e7ed;flex:none;width:36px;height:36px;border-radius:50%;
+  display:grid;place-items:center;background:#f4f6f9;color:#69778c;font-size:22px;cursor:pointer}
+.guide-scroll{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1;padding:1px 3px 5px}
+.guide-decree{display:flex;gap:12px;padding:16px 13px;margin-bottom:12px;
+  border:1px solid #efd36e;border-radius:23px;background:linear-gradient(135deg,#fffdf2,#fff1bd)}
+.guide-decree .guide-emblem{font-size:27px;flex:none}
+.guide-decree h3{font-size:16px;line-height:1.25;margin:2px 0 7px;color:#855014}
+.guide-decree p{font-size:13px;line-height:1.55;color:#8a541d;margin:0}
+.guide-feature{display:flex;align-items:flex-start;gap:12px;margin:10px 0;padding:13px 11px;
+  border:1px solid #e0e4eb;border-radius:21px;background:#fff;box-shadow:0 3px 8px #1829430a}
+.guide-feature img{width:54px;height:54px;object-fit:contain;flex:none}
+.guide-feature h3{font-size:15px;line-height:1.25;color:#203047;margin:2px 0 5px}
+.guide-feature p{font-size:12px;line-height:1.48;color:#58677a;margin:0}
+#guide-continue{width:100%;box-sizing:border-box;min-height:48px;flex:none;margin-top:12px;
+  white-space:normal;font-size:16px;line-height:1.25}
+
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://unpkg.com/@vkontakte/vk-bridge@2.15.10/dist/browser.min.js"></script>
 <script src="platform-auth.js" defer></script><script src="shared-game.js" defer></script>
 </head><body>
 <div class="app-container" id="app-container" style="display:flex">
-<header class="top-header"><button type="button" class="profile-chip" id="profile-toggle" aria-controls="account-details" aria-expanded="false"><span class="profile-avatar"><img id="user-avatar-img" alt="Аватар" style="display:none"><span id="user-avatar">👑</span></span><span class="profile-meta"><span class="profile-name-row"><span id="user-name">ПРЕСТОЛ</span><span id="free-badge">Обычный</span><span id="vip-badge" style="display:none">VIP</span></span><span id="empire-rank"></span></span></button>
+<header class="top-header"><button type="button" class="profile-chip" id="profile-toggle" aria-controls="account-details" aria-expanded="false"><span class="profile-avatar"><img id="user-avatar-img" alt="Аватар" style="display:none"><span id="user-avatar">👑</span></span><span class="profile-meta"><span class="profile-name-row"><span id="user-name">ПРЕСТОЛ</span><span id="free-badge" title="Бесплатный аккаунт" aria-label="Бесплатный аккаунт">FREE</span><span id="vip-badge" style="display:none">VIP</span></span><span id="empire-rank"></span></span></button>
 <div class="currency-group"><span class="currency-chip gold-chip"><img src="assets/coin.png" class="clay-currency-icon" alt="Золото"> <span id="gold-val">—</span></span><span class="currency-chip diamond-chip"><img src="assets/diamond.png" class="clay-currency-icon" alt="Алмазы"> <span id="diamond-val">—</span></span></div></header>
 <section id="auth-panel">
 <div class="entry-hero">
@@ -177,6 +227,26 @@
     </div>
   </details>
 </section>
-<section id="quick-actions" hidden class="quick-actions"><button id="quick-daily" type="button"><img src="assets/streak.png" alt=""><strong>Бонус дня</strong><small id="quick-daily-status">Проверяем…</small></button><button id="quick-wheel" type="button"><img src="assets/wheel.png" alt=""><strong>Колесо фортуны</strong><small id="quick-wheel-status">Бесплатный шанс</small></button><button id="quick-guide" type="button"><img src="assets/scroll.png" alt=""><strong>Как играть</strong><small>Руководство</small></button></section><details id="quick-guide-panel" hidden><summary>Руководство королевства</summary><p>Развивай цитадель, собирай золото в шахте, укрепляй стены и обучай войска. Забирай ежедневную награду и следи за защитой крепости.</p></details><section id="streak-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="streak-title"><div class="streak-dialog"><button class="streak-close" id="streak-close" aria-label="Закрыть награды" type="button">×</button><h2 id="streak-title">🎁 Семь дней наград</h2><p>Забирай награду каждый день. На седьмой день получишь королевский щит!</p><div class="streak-grid" id="streak-grid"></div><p id="streak-status" role="status"></p><button class="btn btn-gold" id="streak-claim" type="button">Забрать награду</button></div></section><section id="wheel-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="wheel-title"><div class="wheel-dialog"><button id="wheel-close" class="wheel-close" aria-label="Закрыть колесо" type="button">×</button><h2 id="wheel-title">🎡 Колесо фортуны</h2><p>Один бесплатный шанс каждые 24 часа. Дополнительный за 5 💎.</p><div class="wheel-viewport"><span class="wheel-pointer" aria-hidden="true">▼</span><canvas id="wheel-canvas" width="600" height="600" aria-label="Восемь призов колеса фортуны"></canvas></div><p id="wheel-result" role="status"></p><div class="wheel-controls"><button class="btn btn-gold" id="wheel-free" type="button">🎁 Крутить бесплатно</button><button class="btn btn-secondary" id="wheel-paid" type="button">💎 Крутить за 5</button></div></div></section><main id="main-content" class="main-content" hidden></main>
+<section id="quick-actions" hidden class="quick-actions"><button id="quick-daily" type="button"><img src="assets/streak.png" alt=""><strong>Бонус дня</strong><small id="quick-daily-status">Проверяем…</small></button><button id="quick-wheel" type="button"><img src="assets/wheel.png" alt=""><strong>Колесо фортуны</strong><small id="quick-wheel-status">Бесплатный шанс</small></button><button id="quick-guide" type="button"><img src="assets/scroll.png" alt=""><strong>Как играть</strong><small>Руководство</small></button></section><section id="guide-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="guide-title">
+<div class="guide-dialog">
+<header class="guide-header">
+<img src="assets/scroll.png" alt="">
+<div class="guide-header-copy"><h2 id="guide-title">Справочник королевства</h2><p>Тактика, развитие и секреты империи</p></div>
+<button id="guide-close" type="button" class="guide-close" aria-label="Закрыть справочник">×</button>
+</header>
+<div class="guide-scroll" id="guide-scroll">
+<article class="guide-decree"><span class="guide-emblem" aria-hidden="true">👑</span><div>
+<h3>Указ императора: побеждай и властвуй!</h3>
+<p>Копи золото 🪙 и алмазы 💎, командуй армией, защищай крепость, побеждай соперников и поднимайся в рейтинге королевств.</p>
+</div></article>
+<article class="guide-feature"><img src="assets/castle.png" alt=""><div><h3>1. Крепость и золотая шахта</h3><p>Улучшай главное здание и добычу золота. Укрепляй стены и оборону, чтобы защищать свои ресурсы от набегов.</p></div></article>
+<article class="guide-feature"><img src="assets/hq_palace.png" alt=""><div><h3>2. Казармы и войска</h3><p>Обучай пехотинцев, лучников и осадные отряды. Сильная армия помогает отбиваться от нападений и побеждать в рейдах.</p></div></article>
+<article class="guide-feature"><img src="assets/swords.png" alt=""><div><h3>3. Рейды и битвы</h3><p>Выбирай соперника, оценивай его оборону и нападай, расходуя боевые рога. Проверяй результат сражения в истории рейдов.</p></div></article>
+<article class="guide-feature"><img src="assets/market_stall.png" alt=""><div><h3>4. Рынок и торговля</h3><p>Покупай и продавай доступные предметы за золото. Проверяй цену и собственные запасы перед сделкой.</p></div></article>
+<article class="guide-feature"><img src="assets/streak.png" alt=""><div><h3>5. Ежедневные награды</h3><p>Забирай подарок каждые 24 часа и проходи семидневную серию. Колесо фортуны даёт один бесплатный шанс в сутки.</p></div></article>
+<article class="guide-feature"><img src="assets/scroll.png" alt=""><div><h3>6. Один герой в Telegram и ВК</h3><p>Открой профиль, выбери привязку второй платформы и подтверди её в личных сообщениях бота. После привязки прогресс общий.</p></div></article>
+</div>
+<button id="guide-continue" class="btn btn-gold" type="button">⚔️ Вернуться в королевство</button>
+</div></section><section id="streak-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="streak-title"><div class="streak-dialog"><button class="streak-close" id="streak-close" aria-label="Закрыть награды" type="button">×</button><h2 id="streak-title">🎁 Семь дней наград</h2><p>Забирай награду каждый день. На седьмой день получишь королевский щит!</p><div class="streak-grid" id="streak-grid"></div><p id="streak-status" role="status"></p><button class="btn btn-gold" id="streak-claim" type="button">Забрать награду</button></div></section><section id="wheel-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="wheel-title"><div class="wheel-dialog"><button id="wheel-close" class="wheel-close" aria-label="Закрыть колесо" type="button">×</button><h2 id="wheel-title">🎡 Колесо фортуны</h2><p>Один бесплатный шанс каждые 24 часа. Дополнительный за 5 💎.</p><div class="wheel-viewport"><span class="wheel-pointer" aria-hidden="true">▼</span><canvas id="wheel-canvas" width="600" height="600" aria-label="Восемь призов колеса фортуны"></canvas></div><p id="wheel-result" role="status"></p><div class="wheel-controls"><button class="btn btn-gold" id="wheel-free" type="button"><span aria-hidden="true">🎁</span><span>Крутить бесплатно</span></button><button class="btn btn-secondary" id="wheel-paid" type="button"><span aria-hidden="true">💎</span><span>Крутить за 5</span></button></div></div></section><main id="main-content" class="main-content" hidden></main>
 <nav class="bottom-nav" id="game-nav" hidden><button class="nav-btn active" data-tab="tab-base"><span class="nav-icon" aria-hidden="true"><img src="assets/castle.png" alt=""></span><span class="nav-label">Крепость</span></button><button class="nav-btn" data-tab="tab-army"><span class="nav-icon" aria-hidden="true"><img src="assets/hq_palace.png" alt=""></span><span class="nav-label">Казармы</span></button><button class="nav-btn" data-tab="tab-rewards"><span class="nav-icon" aria-hidden="true"><img src="assets/streak.png" alt=""></span><span class="nav-label">Награды</span></button><button class="nav-btn" data-tab="tab-raids"><span class="nav-icon" aria-hidden="true"><img src="assets/swords.png" alt=""></span><span class="nav-label">Рейды</span></button><button class="nav-btn" data-tab="tab-market"><span class="nav-icon" aria-hidden="true"><img src="assets/market_stall.png" alt=""></span><span class="nav-label">Рынок</span></button></nav>
 </div></body></html>

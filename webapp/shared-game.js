@@ -486,7 +486,7 @@ function renderRewards() {
       : '⏳ Следующая награда через ' + Math.floor(mins / 60) + ' ч ' + (mins % 60) + ' мин';
   }
   const quick = el('quick-daily');
-  if (quick) quick.disabled = busy; // The seven-day calendar remains viewable after claiming.
+  if (quick) quick.disabled = false; // Viewing the calendar must work even while claiming or cooling down.
   const quickStatus = el('quick-daily-status');
   if (quickStatus) quickStatus.textContent = ready ? 'День '+(state.user.nextStreakDay||1) : 'Уже получено';
   if (button) button.disabled = !ready || busy; // Keep same-action retry possible after network ambiguity

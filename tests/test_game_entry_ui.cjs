@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.html'), 'utf8');
 const source = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.js'), 'utf8');
 
-function gameFixture({recognized = true, profileFailure = false, expiredAuth = false, platform = "telegram", photoUrl = null} = {}) {
+function gameFixture({recognized = true, profileFailure = false, expiredAuth = false, platform = "telegram", photoUrl = null, claimedDaily = false} = {}) {
   const tags = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)];
   const elements = new Map(tags.map(match => [match[1], {
     id: match[1], hidden: /\bhidden(?:\s|>|=)/.test(match[0]),
@@ -35,6 +35,7 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
     platform, platform_external_id: 4321,
     name: 'Князь',
     gold: 1530, diamonds: 25, is_vip: false,
+    daily_claimed_at:claimedDaily ? new Date().toISOString() : null,
     raid_horns: 3, connected_accounts: {telegram:true, vk:true},
     inventory: [], base: {
       hq_level: 1, collector_level: 1, wall_level: 1,
@@ -123,6 +124,15 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   assert.match(html, /\.wheel-controls\s*\.btn\s*\{[^}]*white-space:normal/);
   assert.match(html, /\.guide-scroll\s*\{[^}]*overflow-y:auto/);
   assert.match(html, /#game-status:not\(:empty\)\s*\{[^}]*top:calc\(12px/);
+
+  const claimedStreak = gameFixture({claimedDaily:true});
+  await claimedStreak.open();
+  assert.equal(claimedStreak.get('quick-daily').disabled, false,
+    'A claimed daily reward must not lock the seven-day calendar');
+  claimedStreak.get('quick-daily').click();
+  assert.equal(claimedStreak.get('streak-overlay').hidden, false);
+  assert.equal(claimedStreak.get('streak-claim').disabled, true,
+    'Only claiming is cooldown-gated, not viewing prizes');
 
   const telegramPortrait = gameFixture({photoUrl:'https://cdn.example.com/avatar.jpg'});
   await telegramPortrait.open();

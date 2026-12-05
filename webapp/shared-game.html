@@ -57,14 +57,29 @@
 #game-nav .nav-icon{font-size:21px;line-height:1.2}
 #game-nav .nav-label{font-size:clamp(9px,2.7vw,12px)}
 #main-content{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+
+.top-header .profile-chip{border-radius:32px;padding:5px 8px;gap:6px}
+.profile-avatar{position:relative;width:38px;height:38px;flex:none;border-radius:50%;background:#eee8fc;display:grid;place-items:center;overflow:hidden}
+.profile-avatar img{width:100%;height:100%;object-fit:cover}
+.profile-meta{min-width:0;text-align:left;display:flex;flex-direction:column;gap:3px}
+.profile-name-row{display:flex;align-items:center;gap:4px;min-width:0}
+#user-name{font-size:13px}
+#free-badge,#vip-badge{font-size:9px;background:#eef1f6;border-radius:10px;padding:3px 5px;flex:none}
+#vip-badge{background:#ffedb5;color:#885600}
+#empire-rank{font-size:11px;color:#64748b;white-space:nowrap}
+.currency-chip .clay-currency-icon{width:23px;height:23px;object-fit:contain}
+.gold-chip{color:#b97508;font-weight:800}.diamond-chip{color:#087ba7;font-weight:800}
+#game-status:not(:empty){position:fixed;z-index:9999;top:24%;left:50%;transform:translateX(-50%);width:max-content;max-width:76vw;background:#192133;color:white;border:1px solid #465065;border-radius:32px;padding:16px 20px;text-align:center;font-weight:800;box-shadow:0 12px 30px #0004;pointer-events:none}
+#account-details:not([open]){display:none}
+#game-toolbar:has(#account-details:not([open])){padding:0;border:0}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://unpkg.com/@vkontakte/vk-bridge@2.15.10/dist/browser.min.js"></script>
 <script src="platform-auth.js" defer></script><script src="shared-game.js" defer></script>
 </head><body>
 <div class="app-container" id="app-container" style="display:flex">
-<header class="top-header"><button type="button" class="profile-chip" id="profile-toggle" aria-controls="account-details"><span class="profile-icon" aria-hidden="true">👤</span><span id="user-name">ПРЕСТОЛ</span></button>
-<div class="currency-group"><span class="currency-chip gold-chip">🪙 <span id="gold-val">—</span></span><span class="currency-chip diamond-chip">💎 <span id="diamond-val">—</span></span></div></header>
+<header class="top-header"><button type="button" class="profile-chip" id="profile-toggle" aria-controls="account-details"><span class="profile-avatar"><img id="user-avatar-img" alt="Аватар" style="display:none"><span id="user-avatar">👑</span></span><span class="profile-meta"><span class="profile-name-row"><span id="user-name">ПРЕСТОЛ</span><span id="free-badge">Обычный</span><span id="vip-badge" style="display:none">VIP</span></span><span id="empire-rank"></span></span></button>
+<div class="currency-group"><span class="currency-chip gold-chip"><img src="assets/coin.png" class="clay-currency-icon" alt="Золото"> <span id="gold-val">—</span></span><span class="currency-chip diamond-chip"><img src="assets/diamond.png" class="clay-currency-icon" alt="Алмазы"> <span id="diamond-val">—</span></span></div></header>
 <section id="auth-panel">
 <div class="entry-hero">
   <span class="entry-emblem" aria-hidden="true">👑</span>

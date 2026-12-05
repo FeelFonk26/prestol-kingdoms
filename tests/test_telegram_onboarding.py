@@ -223,6 +223,70 @@ class TelegramOneConfirmationLinkTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await profile_from_chat(db, "vk", 501),
                              await profile_from_chat(db, "telegram", 123))
 
+class TelegramBottomKeyboardEconomyTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+        from core.database import Base
+        from database.models import user, base, army, market, battle, group, platform_identity
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        from services.chat_onboarding import create_from_chat
+        from database.models.user import User
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 123)
+            player = await db.get(User, 123)
+            player.diamonds = 400
+            player.raid_horns = 2
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def test_vip_and_horns_bottom_menu_only_offer_explicit_confirmation(self):
+        from handlers import onboarding
+        from keyboards.platform_reply import TG_VIP, TG_HORNS
+        from database.models.user import User
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch("handlers.onboarding.AsyncSessionLocal", self.sessions), \
+             patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+            for label, expected in ((TG_VIP, "onb:vip:7d"), (TG_HORNS, "onb:horn")):
+                answer.reset_mock()
+                await onboarding.shared_menu_message(message(label))
+                answer.assert_awaited_once()
+                buttons = answer.await_args.kwargs["reply_markup"].inline_keyboard
+                self.assertIn(expected, [btn.callback_data for row in buttons for btn in row])
+            async with self.sessions() as db:
+                player = await db.get(User, 123)
+                self.assertEqual((player.diamonds, player.raid_horns), (400, 2))
+
+    async def test_purchase_confirmation_is_idempotent_per_message_and_action(self):
+        from handlers import onboarding
+        from database.models.user import User
+        call = MagicMock()
+        call.message.chat.type = "private"
+        call.message.message_id = 900
+        call.from_user.id = 123
+        call.data = "onb:vip:7d"
+        call.answer = AsyncMock()
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch("handlers.onboarding.AsyncSessionLocal", self.sessions), \
+             patch("handlers.onboarding._reply", new_callable=AsyncMock) as reply:
+            await onboarding.onboarding_callback(call)
+            self.assertIn("Алмазы: 100", reply.await_args.args[1])
+            await onboarding.onboarding_callback(call)
+            async with self.sessions() as db:
+                player = await db.get(User, 123)
+                self.assertEqual(player.diamonds, 100)
+                self.assertTrue(player.is_vip)
+            call.data = "onb:horn"
+            call.message.message_id = 901
+            await onboarding.onboarding_callback(call)
+            await onboarding.onboarding_callback(call)
+            async with self.sessions() as db:
+                player = await db.get(User, 123)
+                self.assertEqual((player.diamonds, player.raid_horns), (97, 3))
+
 class SourceApprovalNotificationTests(unittest.IsolatedAsyncioTestCase):
     async def test_telegram_target_notifies_vk_owner_with_verified_buttons(self):
         session = MagicMock()

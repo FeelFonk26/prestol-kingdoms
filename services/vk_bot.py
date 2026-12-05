@@ -53,7 +53,7 @@ def reply_random_id(uid, message):
 VK_CREATE = "⚔️ Создать персонажа"
 VK_CONTINUE = "🏰 Продолжить моего персонажа"
 VK_EXISTING = "🔗 У меня уже есть персонаж"
-VK_LINK_TG = "🔗 Привязать Telegram"
+VK_LINK_TG = "🔗 Привязка"
 VK_PROFILE = "👤 Профиль"
 VK_CASTLE = "🏰 Замок"
 VK_ARMY = "⚔️ Армия"
@@ -128,12 +128,12 @@ def _menu(state):
             "Твоё королевство готово. Главное меню теперь всегда под полем сообщения.",
             _keyboard(
                 _url_button("🎮 Играть", f"https://vk.com/app{settings.VK_APP_ID}"),
-                [_text_button(VK_PROFILE), _text_button(VK_CASTLE)],
-                [_text_button(VK_ARMY), _text_button(VK_MARKET)],
-                [_text_button(VK_DAILY), _text_button(VK_VIP)],
-                [_text_button(VK_RECHARGE), _text_button(VK_TOP)],
-                [_text_button(VK_LINK_TG)],
-                [_text_button(VK_MENU)],
+                [_text_button(VK_PROFILE), _text_button(VK_CASTLE),
+                 _text_button(VK_ARMY)],
+                [_text_button(VK_MARKET), _text_button(VK_DAILY),
+                 _text_button(VK_VIP)],
+                [_text_button(VK_RECHARGE), _text_button(VK_TOP),
+                 _text_button(VK_LINK_TG)],
                 inline=False,
             )
         )
@@ -461,7 +461,7 @@ async def handle_platform_message(http, message, uid, content):
                 _text_button("✅ Восстановить 1 рог · 3 💎",
                              payload={"game_action":"recharge_horn"}),
             )
-        elif words == VK_LINK_TG:
+        elif words in (VK_LINK_TG, "🔗 Привязать Telegram"):
             async with AsyncSessionLocal() as db, db.begin():
                 token, target = await issue_link_from_chat(db, "vk", uid)
             if target != "telegram":

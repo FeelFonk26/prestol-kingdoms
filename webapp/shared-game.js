@@ -13,6 +13,7 @@ let safeChatLink = false;
 let nextOpponentCursor = null;
 const el = id => document.getElementById(id);
 let noticeTimer;
+let lastDailyCountdownMinute=null;
 let profileAvatarUrl = null;
 let profileAvatarAccount = null;
 let profileAvatarBlobUrl = null;
@@ -449,6 +450,13 @@ async function spinFortuneWheel(paid) {
   }finally{busy=false;wheelAnimating=false;renderWheel();}
 }
 
+function formatDailyCountdown(milliseconds) {
+  const totalMinutes=Math.max(1,Math.ceil(milliseconds/60000));
+  const hours=Math.floor(totalMinutes/60);
+  const minutes=totalMinutes%60;
+  return hours+' ч '+minutes+' мин';
+}
+
 function renderStreak() {
   if(!state)return;
   const elapsed=state.user.dailyClaimedAt?Date.now()-state.user.dailyClaimedAt:Infinity;
@@ -466,11 +474,17 @@ function renderStreak() {
       card.append(details);grid.append(card);
     });
   }
-  const ready=elapsed>=86400000;
+  const remainingMs=Math.max(0,86400000-elapsed);
+  const ready=remainingMs===0;
   const status=el('streak-status');
-  if(status)status.textContent=ready?'Сегодня доступен день '+day:'Следующий подарок будет доступен через 24 часа после последнего.';
+  if(status) status.textContent=ready
+    ? '🎁 День '+day+' доступен. Забирай награду!'
+    : '✓ Награда уже получена. Следующий бонус (день '+day+') через '+formatDailyCountdown(remainingMs)+'.';
   const claim=el('streak-claim');
-  if(claim)claim.disabled=!ready||busy;
+  if(claim){
+    claim.disabled=!ready||busy||needsRefresh;
+    claim.textContent=ready?'🎁 Забрать награду':'✓ Уже получено сегодня';
+  }
 }
 function renderRewards() {
   if (!state) return;
@@ -479,17 +493,14 @@ function renderRewards() {
   const claimed = state.user.dailyClaimedAt;
   const readyAt = claimed ? claimed + 86400000 : 0;
   const ready = Date.now() >= readyAt;
-  if (daily) {
-    const mins = ready ? 0 : Math.ceil((readyAt - Date.now()) / 60000);
-    daily.textContent = ready
-      ? '✅ Сундук готов. Забери ежедневную награду!'
-      : '⏳ Следующая награда через ' + Math.floor(mins / 60) + ' ч ' + (mins % 60) + ' мин';
-  }
+  if (daily) daily.textContent = ready
+    ? '🎁 Бонус доступен. Посмотри семь дней наград.'
+    : '✓ Бонус дня уже получен. Следующий через '+formatDailyCountdown(readyAt-Date.now())+'.';
   const quick = el('quick-daily');
   if (quick) quick.disabled = false; // Viewing the calendar must work even while claiming or cooling down.
   const quickStatus = el('quick-daily-status');
   if (quickStatus) quickStatus.textContent = ready ? 'День '+(state.user.nextStreakDay||1) : 'Уже получено';
-  if (button) button.disabled = !ready || busy; // Keep same-action retry possible after network ambiguity
+  if (button) button.disabled = false; // Opens the same calendar as the home-screen bonus.
   renderWheel();
   renderStreak();
   const vip = el('vip-status');
@@ -852,7 +863,10 @@ document.addEventListener('DOMContentLoaded',()=>{
         const button=el('btn-'+id);if(button)button.onclick=()=>act(action);
       }
       const dailyButton = el('btn-daily');
-      if(dailyButton) dailyButton.onclick=()=>act('claim_daily');
+      if(dailyButton) dailyButton.onclick=()=>{
+        showDialog('streak-overlay',dailyButton);
+        renderStreak();
+      };
       for(const [id,plan,cost] of [['btn-vip-2d','2d',100],['btn-vip-7d','7d',300],['btn-vip-28d','28d',1000]]){
         const button=el(id);
         if(button)button.onclick=()=>{
@@ -1070,6 +1084,12 @@ function tick(){
   const amount=Math.floor(minutes*5*state.base.collector_level*(state.user.is_vip?1.5:1));
   if(el('mine-accumulated-num'))el('mine-accumulated-num').textContent=amount.toLocaleString('ru-RU');
   if(el('btn-collect-mine'))el('btn-collect-mine').disabled=minutes<5 && !pending;
+  // Update the countdown while the kingdom stays open. Server decides eligibility.
+  const countdownMinute=Math.floor(Date.now()/60000);
+  if(countdownMinute!==lastDailyCountdownMinute){
+    lastDailyCountdownMinute=countdownMinute;
+    renderRewards();
+  }
   // Repaint the full fortress only when the shield's displayed minute changes.
   // The original once-per-second repaint replaced image elements unnecessarily.
   const shieldMinute = state.base.shield_until && state.base.shield_until > Date.now()

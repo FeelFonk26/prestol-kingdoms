@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from database.models.user import User
-from database.models.platform_identity import PlayerAccount, GameplayReceipt, FortuneWheelState
+from database.models.platform_identity import PlayerAccount, GameplayReceipt, FortuneWheelState, DailyStreakState
 from database.crud import army_crud, base_crud, user_crud, market_crud
 from services.battle_engine import execute_attack, recharge_war_horn
 from services.platform_accounts import digest, now_utc
@@ -128,6 +128,27 @@ async def execute_action(db, account_id, body):
                     "loot_gold": outcome.loot_gold if outcome else 0,
                     "loot_diamonds": outcome.loot_diamonds if outcome else 0,
                     "defender_account_id": opponent.id}
+    elif action == "claim_daily":
+        player = (await db.execute(select(User).where(User.telegram_id == account.legacy_telegram_id)
+            .options(selectinload(User.army), selectinload(User.base)).with_for_update())).scalar_one_or_none()
+        if player is None or player.army is None or player.base is None:
+            raise ValueError("Character incomplete")
+        streak = await db.get(DailyStreakState, account_id)
+        if streak is None:
+            streak = DailyStreakState(account_id=account_id, next_day=1)
+            db.add(streak)
+            await db.flush()
+        now = now_utc()
+        # A missed day resets the run; a normal claim is available every 24h.
+        day = 1 if player.daily_claimed_at and now - player.daily_claimed_at > timedelta(hours=48) else streak.next_day
+        result = await user_crud.claim_daily_reward(db, player, commit=False, streak_day=day)
+        if result[0]:
+            streak.next_day = day % 7 + 1
+        response = {"ok": result[0], "message": result[-1],
+                    "streak_day": day if result[0] else None,
+                    "next_streak_day": streak.next_day,
+                    "gold": player.gold_coins, "diamonds": player.diamonds,
+                    "troops": player.army.total_troops, "raid_horns": player.raid_horns}
     elif action == "spin_wheel":
         # Account row lock serializes both Telegram and VK requests. The
         # receipt makes retries return the identical prize without minting twice.

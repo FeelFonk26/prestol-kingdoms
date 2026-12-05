@@ -372,6 +372,29 @@ async function spinFortuneWheel(paid) {
   }finally{busy=false;wheelAnimating=false;renderWheel();}
 }
 
+function renderStreak() {
+  if(!state)return;
+  const elapsed=state.user.dailyClaimedAt?Date.now()-state.user.dailyClaimedAt:Infinity;
+  const day=elapsed>48*3600000?1:(state.user.nextStreakDay||1);
+  const rewards=[[500,0],[1000,2],[2500,5],[5000,10],[10000,15],[20000,25],[50000,50]];
+  const grid=el('streak-grid');
+  if(grid){
+    grid.replaceChildren();
+    rewards.forEach(([gold,diamonds],i)=>{
+      const card=document.createElement('div');
+      card.className='streak-day'+(i+1===day?' active':'');
+      card.textContent='День '+(i+1);
+      const details=document.createElement('strong');
+      details.textContent=gold.toLocaleString('ru-RU')+' 🪙'+(diamonds?' + '+diamonds+' 💎':'')+(i===6?' + 🛡️':'');
+      card.append(details);grid.append(card);
+    });
+  }
+  const ready=elapsed>=86400000;
+  const status=el('streak-status');
+  if(status)status.textContent=ready?'Сегодня доступен день '+day:'Следующий подарок будет доступен через 24 часа после последнего.';
+  const claim=el('streak-claim');
+  if(claim)claim.disabled=!ready||busy;
+}
 function renderRewards() {
   if (!state) return;
   const daily = el('daily-status');
@@ -388,9 +411,10 @@ function renderRewards() {
   const quick = el('quick-daily');
   if (quick) quick.disabled = !ready || busy;
   const quickStatus = el('quick-daily-status');
-  if (quickStatus) quickStatus.textContent = ready ? 'Забрать награду' : 'Уже получено';
+  if (quickStatus) quickStatus.textContent = ready ? 'День '+(state.user.nextStreakDay||1) : 'Уже получено';
   if (button) button.disabled = !ready || busy; // Keep same-action retry possible after network ambiguity
   renderWheel();
+  renderStreak();
   const vip = el('vip-status');
   if (vip) {
     const end = state.user.vipExpiresAt;
@@ -573,6 +597,7 @@ async function refresh() {
   const p = await PrestolAuth.profile();
   state = {connectedAccounts:p.connected_accounts || {}, user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip,
       dailyClaimedAt:p.daily_claimed_at?Date.parse(p.daily_claimed_at):null,
+      nextStreakDay:p.next_streak_day||1,
       wheelLastFreeSpinAt:p.wheel_last_free_spin_at?Date.parse(p.wheel_last_free_spin_at):null,
       raidHorns: Number.isInteger(p.raid_horns) ? p.raid_horns : 0,
       vipExpiresAt:p.membership_expires_at?Date.parse(p.membership_expires_at):null},
@@ -701,7 +726,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(el('wheel-free'))el('wheel-free').onclick=()=>spinFortuneWheel(false);
   if(el('wheel-paid'))el('wheel-paid').onclick=()=>spinFortuneWheel(true);
   const quickDaily = el('quick-daily');
-  if (quickDaily) quickDaily.onclick = () => act('claim_daily');
+  if (quickDaily) quickDaily.onclick = () => {el('streak-overlay').hidden=false;renderStreak();};
+  if(el('streak-close'))el('streak-close').onclick=()=>{el('streak-overlay').hidden=true;};
+  if(el('streak-claim'))el('streak-claim').onclick=()=>act('claim_daily');
   const quickGuide = el('quick-guide');
   if (quickGuide) quickGuide.onclick = () => { const panel = el('quick-guide-panel'); if (panel) { panel.hidden = !panel.hidden; panel.open = !panel.hidden; } };
   const profileToggle = el('profile-toggle');

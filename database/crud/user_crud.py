@@ -96,7 +96,7 @@ async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool 
         remaining = timedelta(hours=24) - (now - user.daily_claimed_at)
         hours, remainder = divmod(int(remaining.total_seconds()), 3600)
         minutes, _ = divmod(remainder, 60)
-        return False, 0, 0, f"{hours}h {minutes}m"
+        return False, 0, 0, f"Награда будет доступна через {hours} ч {minutes} мин"
 
     # Multiplier for VIPs
     gold = settings.DAILY_GOLD_REWARD * (2 if user.is_vip else 1)
@@ -109,7 +109,7 @@ async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool 
         await session.commit()
     else:
         await session.flush()
-    return True, gold, diamonds, "Claimed"
+    return True, gold, diamonds, f"Получено {gold} золота и {diamonds} алмазов!"
 
 VIP_PLANS = {
     "2d": {"days": 2, "cost": 100, "label": "2-Day VIP Pass"},
@@ -122,7 +122,7 @@ async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d", *, co
         user = await lock_army_player(session, user)
     plan_key = plan_key.lower()
     if plan_key not in VIP_PLANS:
-        return False, "Invalid VIP membership plan selected!"
+        return False, "Неизвестный тариф VIP."
     
     plan = VIP_PLANS[plan_key]
     cost = plan["cost"]
@@ -130,7 +130,7 @@ async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d", *, co
     label = plan["label"]
 
     if user.diamonds < cost:
-        return False, f"Not enough Diamonds! {label} costs {cost} 💎. You have {user.diamonds} 💎."
+        return False, f"Недостаточно алмазов! Стоимость: {cost} 💎. У тебя {user.diamonds} 💎."
 
     user.diamonds -= cost
     now = datetime.utcnow()
@@ -148,7 +148,7 @@ async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d", *, co
         await session.flush()
     
     remaining_days = max(1, (user.membership_expires_at - now).days)
-    return True, f"👑 Congratulations! You acquired {label} (+{days} days)! Total VIP duration: {remaining_days} days."
+    return True, f"👑 VIP активирован на {days} дн.! Осталось: {remaining_days} дн."
 
 async def get_top_richest(session: AsyncSession, limit: int = 10) -> Sequence[User]:
     stmt = select(User).order_by(desc(User.gold_coins)).limit(limit)

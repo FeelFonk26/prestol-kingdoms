@@ -31,6 +31,11 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(vk_bot.VK_PROFILE, labels)
         self.assertIn(vk_bot.VK_MARKET, labels)
         self.assertIn(vk_bot.VK_LINK_TG, labels)
+        self.assertIn(vk_bot.VK_VIP, labels)
+        self.assertIn(vk_bot.VK_RECHARGE, labels)
+        self.assertIn(vk_bot.VK_MENU, labels)
+        self.assertIn("🎮 Играть", labels)
+        self.assertNotIn("🎮 Продолжить игру", labels)
         # Temporary confirmation prompts may still use inline buttons.
         self.assertTrue(json.loads(vk_bot._keyboard(vk_bot._text_button("Да")))["inline"])
 
@@ -43,6 +48,10 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(menu.keyboard), 4)
         buttons = [b.text for row in menu.keyboard for b in row]
         self.assertIn("🔗 Привязать ВК", buttons)
+        self.assertIn("🎮 Играть", buttons)
+        self.assertIn("👑 VIP", buttons)
+        self.assertIn("📯 Рога", buttons)
+        self.assertIn("🏠 Главное меню", buttons)
         self.assertNotIn("📩 Запросы привязки", buttons)
 
     async def test_play_chat_button_sends_inline_signed_web_app(self):
@@ -63,7 +72,7 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         button = markup.inline_keyboard[0][0]
         self.assertEqual(button.web_app.url, settings.MINI_APP_URL)
         self.assertNotIn("keyboard", markup.model_dump(exclude_none=True))
-        self.assertIn("королевство", answer.await_args.args[0])
+        self.assertIn("Открыть игру", answer.await_args.args[0])
 
     async def test_unregistered_player_cannot_open_game_via_play_text(self):
         msg = Message(
@@ -95,7 +104,7 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         payload = http.post.call_args.kwargs["json"]
         self.assertEqual(payload["chat_id"], 12345)
         self.assertIn("Аккаунты Telegram", payload["text"])
-        self.assertEqual(payload["reply_markup"]["keyboard"][0][0]["text"], "👑 Играть")
+        self.assertEqual(payload["reply_markup"]["keyboard"][0][0]["text"], "🎮 Играть")
         self.assertNotIn("web_app", payload["reply_markup"]["keyboard"][0][0])
         self.assertNotIn("inline_keyboard", payload["reply_markup"])
 

@@ -29,6 +29,15 @@ function celebrate() {
   }
   setTimeout(()=>layer.remove(),1600);
 }
+function localizeActionMessage(message, action, ok) {
+  const original = String(message || '');
+  const missingGold = original.match(/Need\\s+([\\d,]+)\\s*(?:🪙\\s*)?(?:Gold Coins|gold coins|gold)\\s+to\\s+upgrade\\s+(?:HQ|Headquarters)/i);
+  if (missingGold) return '❌ Для улучшения цитадели нужно ' + Number(missingGold[1].replace(/,/g, '')).toLocaleString('ru-RU') + ' золота.';
+  if (action === 'upgrade_hq' && ok) return '🏰 Цитадель улучшена! Уровень крепости повышен.';
+  if (action === 'claim_daily' && ok) return '🎁 Ежедневная награда получена!';
+  if (action === 'claim_daily' && !ok && /already|claimed|24 hour|come back/i.test(original)) return '⏳ Награда уже получена. Возвращайся завтра!';
+  return original;
+}
 function notice(message) {
   // Errors during sign-in remain visible on the entry screen, while actions
   // in the loaded kingdom use an always-visible status line above the game.
@@ -527,7 +536,7 @@ async function act(action,args={}) {
     const result=await PrestolAuth.action(action,args,pending.id);
     pending=null;
     needsRefresh=true;
-    notice((result.ok ? '✓ ' : '✕ ') + result.message);
+    notice((result.ok ? '✓ ' : '✕ ') + localizeActionMessage(result.message, action, result.ok));
     if (result.ok && /^(upgrade_|claim_daily|collect_mine|spin_wheel)/.test(action)) celebrate();
     if(action === "raid" && el("raid-report")) el("raid-report").textContent = result.message;
     try {
@@ -538,7 +547,7 @@ async function act(action,args={}) {
         catch (error) { notice('Битва сохранена, но список соперников пока недоступен.'); }
       }
     } catch (syncError) {
-      notice(result.message+' — действие обработано, но данные пока не обновились. Новые покупки временно заблокированы.');
+      notice(localizeActionMessage(result.message, action, result.ok)+' — действие обработано, но данные пока не обновились. Новые покупки временно заблокированы.');
     }
     if (action.startsWith('market_')) {
       try { await refreshMarket(); }
@@ -618,6 +627,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const details = el('account-details');
     if (!details || !signedIn) return;
     details.open = !details.open;
+    profileToggle.setAttribute('aria-expanded', String(details.open));
     if (details.open) details.scrollIntoView?.({block:'nearest'});
   };
   el('login').onclick=async()=>{

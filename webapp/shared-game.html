@@ -118,12 +118,20 @@
 .streak-day strong{display:block;font-size:13px;margin-bottom:5px}
 .streak-day.active{background:#fff1c5;border:2px solid #e9aa22}
 .streak-day:last-child{grid-column:span 3;background:#fff4d9}
-#streak-claim{width:100%}
+#streak-claim{width:100%;min-height:48px;box-sizing:border-box}
+#streak-claim:disabled{
+  background:#e9edf4!important;color:#64748b!important;text-shadow:none!important;
+  border:1px solid #dce1e8!important;box-shadow:none!important;
+  cursor:not-allowed;opacity:1;pointer-events:none;
+}
+#streak-status{min-height:44px;line-height:1.35;color:#555f70;padding:0 6px}
+.streak-day.active{border-color:#e3a926}
+
 #wheel-result{font-weight:800;color:#193a58;min-height:20px}
 
 /* Responsive game modals: no clipped labels or screen-centred notices. */
 #game-status:not(:empty){
-  top:calc(72px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
+  top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
   width:max-content;max-width:min(92vw,390px);box-sizing:border-box;
   border-radius:17px;padding:11px 15px;font-size:13px;line-height:1.4;
   text-align:center;box-shadow:0 5px 18px #0f172a42;

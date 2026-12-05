@@ -19,7 +19,7 @@ from database.models import user, base, army, market, battle, group, platform_id
 from services import auth_api
 from services.chat_onboarding import (
     create_from_chat, issue_link_from_chat, stage_link_from_chat,
-    confirm_staged_link_from_chat, approve_link_from_source, entry_state,
+    complete_staged_link_from_chat, entry_state,
 )
 
 
@@ -87,10 +87,10 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
             code, target = await issue_link_from_chat(db, "telegram", self.tg_uid)
             self.assertEqual(target, "vk")
             staged = await stage_link_from_chat(db, code, "vk", self.vk_uid)
-            waiting = await confirm_staged_link_from_chat(db, "vk", self.vk_uid, staged.request_ref)
-            self.assertEqual(waiting.status, "awaiting_owner")
             self.assertEqual((await entry_state(db, "vk", self.vk_uid)).status, "new")
-            await approve_link_from_source(db, "telegram", self.tg_uid, self.vk_uid, staged.request_ref)
+            linked = await complete_staged_link_from_chat(
+                db, "vk", self.vk_uid, staged.request_ref)
+            self.assertEqual(linked.status, "ready")
         status, first = await self.call("/api/auth/telegram",
                                         {"initData": tg_signed(self.tg_uid)})
         self.assertEqual(status, 200)
@@ -117,9 +117,8 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
             await create_from_chat(db, "telegram", self.tg_uid)
             code, _ = await issue_link_from_chat(db, "telegram", self.tg_uid)
             draft = await stage_link_from_chat(db, code, "vk", self.vk_uid)
-            await confirm_staged_link_from_chat(db, "vk", self.vk_uid, draft.request_ref)
-            await approve_link_from_source(db, "telegram", self.tg_uid, self.vk_uid,
-                                           draft.request_ref)
+            await complete_staged_link_from_chat(db, "vk", self.vk_uid,
+                                                 draft.request_ref)
             player = await db.get(user.User, self.tg_uid)
             player.diamonds = 400
         status, tg = await self.call("/api/auth/telegram", {
@@ -163,9 +162,8 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
             await create_from_chat(db, "telegram", self.tg_uid)
             code, _ = await issue_link_from_chat(db, "telegram", self.tg_uid)
             pending = await stage_link_from_chat(db, code, "vk", self.vk_uid)
-            await confirm_staged_link_from_chat(db, "vk", self.vk_uid, pending.request_ref)
-            await approve_link_from_source(db, "telegram", self.tg_uid, self.vk_uid,
-                                           pending.request_ref)
+            await complete_staged_link_from_chat(db, "vk", self.vk_uid,
+                                                 pending.request_ref)
             other = await create_from_chat(db, "vk", target_uid)
         status, tg = await self.call("/api/auth/telegram", {
             "initData": tg_signed(self.tg_uid)})

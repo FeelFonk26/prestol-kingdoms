@@ -137,7 +137,8 @@ async def verify_reset_target(connection, expected_world_id: str) -> dict[str, i
 
     users = (await connection.execute(text(
         "SELECT COUNT(*) FROM pg_stat_activity "
-        "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+        "AND backend_type = 'client backend'"
     ))).scalar_one()
     if users:
         raise RuntimeError("BLOCKED: concurrent PostgreSQL connections remain; no reset performed")

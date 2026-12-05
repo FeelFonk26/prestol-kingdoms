@@ -334,6 +334,7 @@ async def player_profile(request):
             return web.json_response({
                 "account_id": account.id,
                 "platform": record.platform,
+                "platform_external_id": next((item.external_id for item in identities if item.platform == record.platform), None),
                 "connected_accounts": {"telegram": "telegram" in connected, "vk": "vk" in connected},
                 "name": player.full_name,
                 "gold": player.gold_coins,
@@ -355,6 +356,42 @@ async def player_profile(request):
     except ValueError:
         return web.json_response({"error": "unauthorized"}, status=401)
 
+
+
+async def player_avatar(request):
+    """Authenticated, optional profile photo from the linked Telegram identity.
+
+    Never send a Telegram Bot API file URL to the browser: it embeds the secret
+    bot token. If the user has no public photo, the client shows their initial.
+    """
+    headers = {"Cache-Control": "private, no-store",
+               "X-Content-Type-Options": "nosniff",
+               "Referrer-Policy": "no-referrer"}
+    try:
+        async with AsyncSessionLocal() as db:
+            record = await authenticate_session(db, bearer(request))
+            identity = (await db.execute(select(PlatformIdentity).where(
+                PlatformIdentity.account_id == record.account_id,
+                PlatformIdentity.platform == "telegram"
+            ))).scalar_one_or_none()
+            telegram_id = identity.external_id if identity else None
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401, headers=headers)
+    if telegram_id is None:
+        return web.Response(status=204, headers=headers)
+    from services.profile_avatar import fetch_telegram_avatar
+    data = await fetch_telegram_avatar(telegram_id, settings.BOT_TOKEN)
+    if not data:
+        return web.Response(status=204, headers=headers)
+    if data.startswith(b"\\xff\\xd8\\xff"):
+        mime = "image/jpeg"
+    elif data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        mime = "image/png"
+    elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        return web.Response(status=204, headers=headers)
+    return web.Response(body=data, content_type=mime, headers=headers)
 
 async def public_leaderboard(request):
     """Read-only canonical character rankings, never platform or internal IDs."""
@@ -495,6 +532,7 @@ async def gameplay_action(request):
 def register_auth_routes(app):
     app.router.add_post("/api/player/action", gameplay_action)
     app.router.add_get("/api/player/profile", player_profile)
+    app.router.add_get("/api/player/avatar", player_avatar)
     app.router.add_get("/api/player/market", marketplace_overview)
     app.router.add_get("/api/player/opponents", raid_opponents)
     app.router.add_get("/api/player/battles", raid_history)

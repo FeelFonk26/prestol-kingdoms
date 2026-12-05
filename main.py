@@ -146,7 +146,7 @@ async def main() -> None:
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
                 type="web_app",
-                text="👑 Играть",
+                text="🎮 Играть",
                 web_app=WebAppInfo(url=settings.MINI_APP_URL)
             )
         )

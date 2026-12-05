@@ -193,7 +193,7 @@ async def manual_link_code(message: Message):
 
 @router.message(F.text.in_({
     TG_PLAY, TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET, TG_DAILY, TG_RATING,
-    TG_LINK, TG_REQUESTS, TG_MENU, TG_VIP, TG_HORNS,
+    TG_LINK, TG_REQUESTS, TG_MENU, TG_VIP, TG_HORNS, "👑 Играть",
 }))
 async def shared_menu_message(message: Message):
     """Real buttons under the input field, only in a linked private account."""
@@ -210,7 +210,7 @@ async def shared_menu_message(message: Message):
         await message.answer(welcome(state), reply_markup=ready_reply_keyboard(),
                              parse_mode="HTML")
         return
-    if text == TG_PLAY:
+    if text in (TG_PLAY, "👑 Играть"):
         # A ReplyKeyboard Web App uses Telegram's simple-webview mode and does
         # not carry the signed initData needed for a player's private wallet.
         # Send a normal InlineKeyboardButton.web_app; Telegram signs that launch.

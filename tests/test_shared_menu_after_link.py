@@ -36,6 +36,16 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(vk_bot.VK_MENU, labels)
         self.assertIn("🎮 Играть", labels)
         self.assertNotIn("🎮 Продолжить игру", labels)
+        self.assertEqual([len(row) for row in markup["buttons"]], [1, 3, 3, 3, 1])
+        self.assertEqual([button["action"]["label"] for button in markup["buttons"][1]],
+                         [vk_bot.VK_PROFILE, vk_bot.VK_CASTLE, vk_bot.VK_ARMY])
+        self.assertEqual([button["action"]["label"] for button in markup["buttons"][2]],
+                         [vk_bot.VK_MARKET, vk_bot.VK_DAILY, vk_bot.VK_VIP])
+        self.assertEqual([button["action"]["label"] for button in markup["buttons"][3]],
+                         [vk_bot.VK_RECHARGE, vk_bot.VK_TOP, vk_bot.VK_LINK_TG])
+        self.assertEqual(markup["buttons"][0][0]["action"]["type"], "open_link")
+        self.assertEqual(markup["buttons"][0][0]["color"], "positive")
+        self.assertEqual(markup["buttons"][4][0]["action"]["label"], vk_bot.VK_MENU)
         # Temporary confirmation prompts may still use inline buttons.
         self.assertTrue(json.loads(vk_bot._keyboard(vk_bot._text_button("Да")))["inline"])
 
@@ -45,9 +55,15 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(menu.resize_keyboard)
         self.assertIsNone(menu.keyboard[0][0].web_app)
         # Plain chat button is intentional: reply-keyboard web_app has no signed initData.
-        self.assertGreaterEqual(len(menu.keyboard), 4)
+        self.assertEqual([len(row) for row in menu.keyboard], [1, 3, 3, 3, 1])
+        self.assertEqual([b.text for b in menu.keyboard[1]],
+                         ["👤 Профиль", "🏰 Замок", "⚔️ Армия"])
+        self.assertEqual([b.text for b in menu.keyboard[2]],
+                         ["🏪 Рынок", "🎁 Награда", "👑 VIP"])
+        self.assertEqual([b.text for b in menu.keyboard[3]],
+                         ["📯 Рога", "🏆 Рейтинг", "🔗 Привязка"])
         buttons = [b.text for row in menu.keyboard for b in row]
-        self.assertIn("🔗 Привязать ВК", buttons)
+        self.assertIn("🔗 Привязка", buttons)
         self.assertIn("🎮 Играть", buttons)
         self.assertIn("👑 VIP", buttons)
         self.assertIn("📯 Рога", buttons)

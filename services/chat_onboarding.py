@@ -289,6 +289,50 @@ async def stage_link_from_chat(
     return EntryState(preview.status, preview.name, preview.account_id, challenge.token_hash[:24])
 
 
+async def complete_staged_link_from_chat(
+    db: AsyncSession, target_platform: str, target_id: int, request_ref: str
+) -> EntryState:
+    """Finish an issued link in ONE confirmation on the receiving platform.
+
+    The source is already authenticated when issuing a 256-bit, five-minute,
+    single-use token. The recipient is independently authenticated by their
+    private Telegram/VK bot update and must explicitly confirm the preview.
+    Never accept arbitrary source account IDs or an unsigned target identity.
+    """
+    validate_identity(target_platform, target_id)
+    pending = (await db.execute(select(ChatLinkPending).where(
+        ChatLinkPending.platform == target_platform,
+        ChatLinkPending.external_id == target_id).with_for_update())).scalar_one_or_none()
+    if (pending is None or pending.expires_at <= now_utc()
+            or pending.token_hash[:24] != request_ref):
+        raise ValueError("No active link confirmation")
+    challenge = await db.get(LinkChallenge, pending.token_hash)
+    if (challenge is None or challenge.consumed_at is not None
+            or challenge.expires_at <= now_utc()
+            or challenge.target_platform != target_platform):
+        raise ValueError("Link code expired or already used")
+    account = await db.get(PlayerAccount, challenge.account_id)
+    if account is None or account.legacy_telegram_id is None:
+        raise ValueError("Source character missing")
+    if await get_user(db, account.legacy_telegram_id) is None:
+        raise ValueError("Source character unavailable")
+    # consume_link_from_hash validates conflicts, locks the token via an
+    # atomic UPDATE, and enforces the unique account/platform identity.
+    account_id = await consume_link_from_hash(
+        db, pending.token_hash, target_platform, target_id)
+    account = await db.get(PlayerAccount, account_id)
+    key = await ensure_character(db, account, target_platform, target_id)
+    player = await get_user(db, key)
+    if player is None:
+        raise ValueError("Linked character unavailable")
+    marker = await db.get(ChatLinkPending, ("ok_" + target_platform, target_id))
+    if marker is not None:
+        await db.delete(marker)
+    await db.delete(pending)
+    await db.flush()
+    return EntryState("ready", player.full_name, account_id)
+
+
 async def confirm_staged_link_from_chat(
     db: AsyncSession, target_platform: str, target_id: int, request_ref: str = ""
 ) -> EntryState:

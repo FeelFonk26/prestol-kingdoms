@@ -57,9 +57,9 @@ VK_LINK_TG = "🔗 Привязать Telegram"
 VK_PROFILE = "👤 Профиль"
 VK_CASTLE = "🏰 Замок"
 VK_ARMY = "⚔️ Армия"
-VK_DAILY = "🎁 Ежедневная награда"
+VK_DAILY = "🎁 Награда"
 VK_VIP = "👑 VIP"
-VK_RECHARGE = "📯 Восстановить рог"
+VK_RECHARGE = "📯 Рога"
 VK_TOP = "🏆 Рейтинг"
 VK_MARKET = "🏪 Рынок"
 VK_TOP_GOLD = "🪙 Богатейшие"
@@ -67,7 +67,7 @@ VK_TOP_ARMY = "⚔️ Сильнейшие"
 VK_TOP_CASTLE = "🏰 Крепости"
 VK_CONFIRM = "✅ Подтвердить привязку"
 VK_CANCEL = "❌ Отмена"
-VK_MENU = "↩️ В меню"
+VK_MENU = "🏠 Главное меню"
 VK_CHECK_LINK = "🔄 Проверить привязку"
 VK_CODE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 VK_REF = re.compile(r"^bind_([A-Za-z0-9_-]{43})$")
@@ -100,8 +100,7 @@ def _menu(state):
             "✅ Ты подтвердил запрос во ВКонтакте.\n"
             "🔐 Теперь владелец героя должен подтвердить его в Telegram.\n\n"
             "Открой личные сообщения @PrestolKingdomsBot, нажми "
-            "Проверь, что обе платформы показывают одного героя. "
-            "Лишь после этого герой откроется здесь.\n\n"
+            "После подтверждения привязка сразу завершится.\n\n"
             "Не создавай второго персонажа. Код действует 5 минут.",
             _keyboard(
                 _url_button("📲 Открыть Telegram", "https://t.me/PrestolKingdomsBot"),
@@ -113,7 +112,7 @@ def _menu(state):
         return (
             "🔗 <b>Привязка начата, но не подтверждена</b>\n\n"
             f"👑 Найден герой: {state.name or 'Воин'}\n"
-            "Подтверди запрос в этом чате, затем разреши его в Telegram.\n"
+            "Подтверди запрос здесь, чтобы сразу открыть своего героя.\n"
             "Нового персонажа создавать не нужно.",
             _keyboard(
                 _text_button(VK_CONFIRM, payload={
@@ -128,12 +127,13 @@ def _menu(state):
             f"👑 С возвращением, {state.name or 'воин'}!\n"
             "Твоё королевство готово. Главное меню теперь всегда под полем сообщения.",
             _keyboard(
-                _url_button("🎮 Продолжить игру", f"https://vk.com/app{settings.VK_APP_ID}"),
+                _url_button("🎮 Играть", f"https://vk.com/app{settings.VK_APP_ID}"),
                 [_text_button(VK_PROFILE), _text_button(VK_CASTLE)],
                 [_text_button(VK_ARMY), _text_button(VK_MARKET)],
                 [_text_button(VK_DAILY), _text_button(VK_VIP)],
                 [_text_button(VK_RECHARGE), _text_button(VK_TOP)],
                 [_text_button(VK_LINK_TG)],
+                [_text_button(VK_MENU)],
                 inline=False,
             )
         )
@@ -244,7 +244,7 @@ async def handle_platform_message(http, message, uid, content):
     except (ValueError, TypeError):
         pass
     normal = words.casefold()
-    start = {"/start", "start", "начать", "играть", "меню", "помощь", "/help", VK_MENU.casefold(), VK_CHECK_LINK.casefold()}
+    start = {"/start", "start", "начать", "играть", "меню", "помощь", "/help", VK_MENU.casefold(), "↩️ в меню", VK_CHECK_LINK.casefold()}
     try:
         # A vk.me/club<ID>?ref=bind_TOKEN link passes 'ref' in the trusted
         # message_new event when the player presses Start in the VK chat.

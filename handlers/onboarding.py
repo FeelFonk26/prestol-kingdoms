@@ -65,9 +65,9 @@ def keyboard(state: EntryState) -> InlineKeyboardMarkup:
 def welcome(state: EntryState) -> str:
     if state.status == "ready":
         return (f"👑 <b>С возвращением, {html.escape(state.name or 'воин')}!</b>\n\n"
-                "Главное меню всегда находится под строкой ввода. "
-                "Для прямого входа в Mini App нажми «🎮 Играть» в системном меню Telegram. "
-                "Кнопка «🎮 Играть» в нижней клавиатуре покажет безопасный запуск.")
+                "Игровое меню находится в компактной клавиатуре под строкой ввода. "
+                "Для входа в Mini App одним нажатием используй синюю кнопку "
+                "«🎮 Играть» слева от поля сообщения.")
     if state.status == "legacy":
         return (f"👑 <b>Мы нашли твоего персонажа, {html.escape(state.name or 'воин')}!</b>\n\n"
                 "Продолжи игру, чтобы восстановить связь с аккаунтом, сохранив "
@@ -195,6 +195,7 @@ async def manual_link_code(message: Message):
 @router.message(F.text.in_({
     TG_PLAY, TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET, TG_DAILY, TG_RATING,
     TG_LINK, TG_REQUESTS, TG_MENU, TG_VIP, TG_HORNS, "👑 Играть",
+    "🔗 Привязать ВК",
 }))
 async def shared_menu_message(message: Message):
     """Real buttons under the input field, only in a linked private account."""
@@ -226,7 +227,7 @@ async def shared_menu_message(message: Message):
             ]]), parse_mode="HTML",
         )
         return
-    if text == TG_LINK:
+    if text in (TG_LINK, "🔗 Привязать ВК"):
         async with AsyncSessionLocal() as db:
             profile = await profile_from_chat(db, "telegram", uid)
         if profile.vk_connected:

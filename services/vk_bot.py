@@ -343,10 +343,9 @@ async def handle_platform_message(http, message, uid, content):
                 body = (f"⚔️ Армия {profile.name}\n\n"
                         f"Всего войск: {profile.troops:,}\n"
                         "Найм и сражения доступны после входа в Mini App.")
-            keyboard = _keyboard(
-                [_text_button(VK_PROFILE), _text_button(VK_CASTLE)],
-                [_text_button(VK_ARMY), _text_button(VK_MENU, color="secondary")]
-            )
+            # Ordinary information screens never replace the player's
+            # persistent main keyboard with duplicate inline navigation.
+            keyboard = _menu(EntryState("ready", profile.name))[1]
         elif words == VK_MARKET:
             async with AsyncSessionLocal() as db:
                 ready = await entry_state(db, "vk", uid)
@@ -434,10 +433,10 @@ async def handle_platform_message(http, message, uid, content):
             )
         elif words == VK_TOP:
             body = "🏆 Рейтинг королевств\n\nВыбери, что сравниваем:"
+            # Keep only choice buttons where another selection is needed.
             keyboard = _keyboard(
                 [_text_button(VK_TOP_GOLD), _text_button(VK_TOP_ARMY)],
                 _text_button(VK_TOP_CASTLE),
-                _text_button(VK_MENU),
             )
         elif words in (VK_TOP_GOLD, VK_TOP_ARMY, VK_TOP_CASTLE):
             mode = {VK_TOP_GOLD: "gold", VK_TOP_ARMY: "army", VK_TOP_CASTLE: "castle"}[words]
@@ -451,10 +450,10 @@ async def handle_platform_message(http, message, uid, content):
             body = heading + "\n\n" + ("\n".join(
                 f"{item['rank']}. {item['name']} — {item['score']:,}"
                 for item in ratings) if ratings else "В рейтинге пока никого нет")
+            # Keep only choice buttons where another selection is needed.
             keyboard = _keyboard(
                 [_text_button(VK_TOP_GOLD), _text_button(VK_TOP_ARMY)],
                 _text_button(VK_TOP_CASTLE),
-                _text_button(VK_MENU),
             )
         elif words == VK_RECHARGE:
             body = ("📯 Восстановить один боевой рог за 3 игровых алмаза?\n"

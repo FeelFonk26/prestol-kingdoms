@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.html'), 'utf8');
 const source = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.js'), 'utf8');
 
-function gameFixture({recognized = true, profileFailure = false, expiredAuth = false} = {}) {
+function gameFixture({recognized = true, profileFailure = false, expiredAuth = false, platform = "telegram", photoUrl = null} = {}) {
   const tags = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)];
   const elements = new Map(tags.map(match => [match[1], {
     id: match[1], hidden: /\bhidden(?:\s|>|=)/.test(match[0]),
@@ -32,7 +32,7 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   };
   const p = {
     account_id: 'one-canonical-character',
-    platform: 'telegram',
+    platform, platform_external_id: 4321,
     name: 'Князь',
     gold: 1530, diamonds: 25, is_vip: false,
     raid_horns: 3, connected_accounts: {telegram:true, vk:true},
@@ -68,8 +68,10 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   };
   const fetch = async () => ({ok:true, text:async () => '<section></section>'});
   vm.runInNewContext(source, {
-    document, window: {confirm: () => true, Telegram: {WebApp: {close: () => closeCalls.push(true)}}}, PrestolAuth, fetch,
-    setInterval: () => {}, crypto: {randomUUID:()=>'test-id'}, navigator:{},
+    document, window: {confirm: () => true, Telegram: {WebApp: {close: () => closeCalls.push(true),
+      initDataUnsafe: {user:{id:4321,photo_url:platform === 'telegram' ? photoUrl : null}}}},
+      vkBridge: {send: async () => ({id:4321,photo_200:platform === 'vk' ? photoUrl : null})}}, PrestolAuth, fetch,
+    setInterval: () => {}, crypto: {randomUUID:()=>'test-id'}, navigator:{}, URL,
     console,
   }, {filename:'shared-game.js'});
   return {
@@ -104,6 +106,33 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   loaded.get('profile-toggle').click();
   assert.equal(loaded.get('account-details').open, false);
   assert.equal(loaded.get('create').hidden, true, 'No duplicate linking action');
+
+  assert.equal(loaded.get('guide-overlay').hidden, true);
+  loaded.get('quick-guide').click();
+  assert.equal(loaded.get('guide-overlay').hidden, false, 'How to play opens a real modal');
+  loaded.get('guide-continue').click();
+  assert.equal(loaded.get('guide-overlay').hidden, true, 'The guide has a working CTA');
+  loaded.get('quick-guide').click();
+  loaded.get('guide-close').click();
+  assert.equal(loaded.get('guide-overlay').hidden, true, 'Guide close button works');
+  loaded.get('quick-wheel').click();
+  assert.equal(loaded.get('wheel-overlay').hidden, false);
+  loaded.get('wheel-close').click();
+  assert.equal(loaded.get('wheel-overlay').hidden, true);
+  assert.match(html, /id="free-badge"[^>]*>FREE</);
+  assert.match(html, /\.wheel-controls\s*\.btn\s*\{[^}]*white-space:normal/);
+  assert.match(html, /\.guide-scroll\s*\{[^}]*overflow-y:auto/);
+  assert.match(html, /#game-status:not\(:empty\)\s*\{[^}]*top:calc\(12px/);
+
+  const telegramPortrait = gameFixture({photoUrl:'https://cdn.example.com/avatar.jpg'});
+  await telegramPortrait.open();
+  assert.equal(telegramPortrait.get('user-avatar-img').src, 'https://cdn.example.com/avatar.jpg');
+  assert.equal(telegramPortrait.get('user-avatar-img').style.display, 'block');
+  const vkPortrait = gameFixture({platform:'vk',photoUrl:'https://vk.example.com/avatar.jpg'});
+  await vkPortrait.open();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(vkPortrait.get('user-avatar-img').src, 'https://vk.example.com/avatar.jpg');
+
 
   const anonymous = gameFixture({recognized:false});
   await anonymous.open();

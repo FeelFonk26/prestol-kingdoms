@@ -65,6 +65,39 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(another["gold"], 1500)
             self.assertEqual(another["diamonds"], diamonds)
 
+    async def test_seventh_day_streak_awards_royal_shield_and_resets(self):
+        from datetime import datetime, timedelta
+        from database.models.platform_identity import DailyStreakState
+        async with self.sessions() as db, db.begin():
+            player = await db.get(user.User, 123)
+            player.daily_claimed_at = datetime.utcnow() - timedelta(hours=25)
+            db.add(DailyStreakState(account_id=self.account, next_day=7))
+        async with self.sessions() as db, db.begin():
+            result = await execute_action(db, self.account, {
+                "request_id": str(uuid4()), "action": "claim_daily"})
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["streak_day"], 7)
+            self.assertEqual(result["next_streak_day"], 1)
+            self.assertEqual(result["gold"], 51000)
+            self.assertEqual(result["diamonds"], 75)
+            player = await db.get(user.User, 123)
+            self.assertGreater(player.base.shield_until, datetime.utcnow() + timedelta(hours=11))
+
+    async def test_streak_resets_after_missed_day(self):
+        from datetime import datetime, timedelta
+        from database.models.platform_identity import DailyStreakState
+        async with self.sessions() as db, db.begin():
+            player = await db.get(user.User, 123)
+            player.daily_claimed_at = datetime.utcnow() - timedelta(hours=50)
+            db.add(DailyStreakState(account_id=self.account, next_day=5))
+        async with self.sessions() as db, db.begin():
+            result = await execute_action(db, self.account, {
+                "request_id": str(uuid4()), "action": "claim_daily"})
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["streak_day"], 1)
+            self.assertEqual(result["next_streak_day"], 2)
+            self.assertEqual(result["gold"], 1500)
+
     async def test_wheel_free_spin_is_once_per_day_and_replay_safe(self):
         from unittest.mock import patch
         body = {"request_id": str(uuid4()), "action": "spin_wheel", "paid": False}

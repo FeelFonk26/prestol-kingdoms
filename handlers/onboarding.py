@@ -28,6 +28,7 @@ from services.chat_onboarding import (
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
     approve_link_from_source, owner_requests, reject_owner_request, profile_from_chat,
     begin_registration, waiting_for_registration_name, propose_registration,
+    complete_staged_link_from_chat, pending_link_for_target,
     confirm_registration, cancel_registration,
 )
 from services.platform_accounts import AccountConflict
@@ -119,8 +120,31 @@ async def send_entry(message: Message, argument: str = "") -> None:
             ]), parse_mode="HTML"
         )
         return
-    async with AsyncSessionLocal() as db:
+    async with AsyncSessionLocal() as db, db.begin():
         state = await entry_state(db, "telegram", who)
+        if state.status != "ready":
+            pending = await pending_link_for_target(db, "telegram", who)
+            if pending is not None:
+                if pending.status == "awaiting_owner":
+                    # Previously consented target from the two-step version.
+                    state = await complete_staged_link_from_chat(
+                        db, "telegram", who, pending.request_ref)
+                else:
+                    state = pending
+    if state.status == "awaiting_target":
+        await message.answer(
+            "🔗 <b>Твой герой найден во ВКонтакте!</b>\n\n"
+            f"👑 {html.escape(state.name or 'Воин')}\n"
+            "Остался один шаг: подтверди привязку здесь, в Telegram. "
+            "После этого сразу появится игровое меню.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅ Привязать Telegram",
+                                      callback_data=f"onb:confirm:{state.request_ref}")],
+                [InlineKeyboardButton(text="❌ Отмена",
+                                      callback_data=f"onb:cancel:{state.request_ref}")],
+            ]), parse_mode="HTML",
+        )
+        return
     await message.answer(
         welcome(state),
         reply_markup=ready_reply_keyboard() if state.status == "ready" else keyboard(state),
@@ -433,17 +457,21 @@ async def onboarding_callback(call: CallbackQuery):
                 ])
             )
         elif action.startswith("confirm:"):
+            # Confirming the verified TG recipient is the FINAL link action.
+            # The VK source already authorised a short-lived one-use token.
             async with AsyncSessionLocal() as db, db.begin():
-                state = await confirm_staged_link_from_chat(db, "telegram", uid, action.split(":")[1])
+                state = await complete_staged_link_from_chat(
+                    db, "telegram", uid, action.split(":")[1])
                 owner = (await db.execute(select(PlatformIdentity).where(
                     PlatformIdentity.account_id == state.account_id,
                     PlatformIdentity.platform == "vk"))).scalar_one()
                 owner_id = owner.external_id
+            await _present_ready(call, state,
+                "✅ <b>Telegram и ВКонтакте связаны!</b> Один герой, общий прогресс.")
             try:
-                await notify_vk_owner(owner_id, uid, call.from_user.full_name, state.request_ref)
+                await notify_vk_linked(owner_id, state)
             except Exception as exc:
-                logger.warning("VK link approval notification failed: %s", type(exc).__name__)
-            await _reply(call, "✅ Запрос сохранён. Заверши привязку в исходном боте, подтвердив запрос владельца.")
+                logger.warning("VK link-complete notification failed: %s", type(exc).__name__)
         elif action.startswith("cancel:"):
             async with AsyncSessionLocal() as db, db.begin():
                 await cancel_staged_link_from_chat(db, "telegram", uid, action.split(":")[1])

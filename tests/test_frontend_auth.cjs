@@ -6,11 +6,11 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../webapp/platform-auth.js'), 'utf8');
 
-function client(platform, reply = { token: 'server-session', account_id: 'character-one' }, status = 200, hash = '') {
+function client(platform, reply = { token: 'server-session', account_id: 'character-one' }, status = 200, hash = '', sdkData = 'verified-by-server', serverDate = null) {
   const calls = [];
   let ready = 0, bridge = 0;
   const window = platform === 'telegram'
-    ? { Telegram: { WebApp: { initData: 'verified-by-server', ready: () => { ready++; } } } }
+    ? { Telegram: { WebApp: { initData: sdkData, ready: () => { ready++; } } } }
     : platform === 'vk'
     ? { vkBridge: { send: async method => { assert.equal(method, 'VKWebAppInit'); bridge++; } } }
     : {};
@@ -24,6 +24,7 @@ function client(platform, reply = { token: 'server-session', account_id: 'charac
     fetch: async (url, init) => {
       calls.push({url, ...init});
       return {ok: status >= 200 && status < 300, status,
+        headers: {get: name => name === 'Date' ? serverDate : null},
         json: async () => reply};
     },
   };
@@ -55,6 +56,53 @@ async function run() {
   const fallbackLogin = client('anonymous', undefined, 200, signedFragment);
   assert.equal(await fallbackLogin.auth.login(), 'character-one');
   assert.equal(fallbackLogin.calls[0].url, '/api/auth/telegram');
+
+  // Telegram sometimes reuses a yesterday-old SDK initData even though the
+  // official URL fragment contains a fresh signed launch for the SAME player.
+  const now = Math.floor(Date.now() / 1000);
+  const signedLaunch = (authDate, uid = 456, hash = 'test-hash') =>
+    new URLSearchParams({auth_date: String(authDate), user: JSON.stringify({id:uid}), hash}).toString();
+  const oldSDK = signedLaunch(now - 50 * 3600);
+  const freshURL = signedLaunch(now - 45);
+  const revived = client('telegram', {recognized:true}, 200,
+    '#tgWebAppData=' + encodeURIComponent(freshURL), oldSDK);
+  assert.equal((await revived.auth.status()).recognized, true);
+  assert.equal(JSON.parse(revived.calls[0].body).initData, freshURL);
+  assert.equal(revived.ready, 1);
+  const reopenedLogin = client('telegram', undefined, 200,
+    '#tgWebAppData=' + encodeURIComponent(freshURL), oldSDK);
+  await reopenedLogin.auth.login();
+  assert.equal(JSON.parse(reopenedLogin.calls[0].body).initData, freshURL);
+
+  const newerSDK = signedLaunch(now - 30);
+  const olderURL = signedLaunch(now - 4 * 3600);
+  const freshSDK = client('telegram', {recognized:true}, 200,
+    '#tgWebAppData=' + encodeURIComponent(olderURL), newerSDK);
+  await freshSDK.auth.status();
+  assert.equal(JSON.parse(freshSDK.calls[0].body).initData, newerSDK);
+
+  // Never substitute initData for another user, or an unsigned fragment.
+  const differentUser = client('telegram', {recognized:true}, 200,
+    '#tgWebAppData=' + encodeURIComponent(signedLaunch(now, 777)), oldSDK);
+  await differentUser.auth.status();
+  assert.equal(JSON.parse(differentUser.calls[0].body).initData, oldSDK);
+  const unsignedURL = client('telegram', {recognized:true}, 200,
+    '#tgWebAppData=' + encodeURIComponent(signedLaunch(now, 456, '')), oldSDK);
+  await unsignedURL.auth.status();
+  assert.equal(JSON.parse(unsignedURL.calls[0].body).initData, oldSDK);
+
+  // If Telegram sent old data through ALL channels, provide safe ages and
+  // a server/device clock hint, never a raw signed string or identity.
+  const staleOnly = client('telegram', {
+    error: 'authentication_failed', reason: 'telegram_launch_expired'
+  }, 401, '', signedLaunch(now - 49 * 3600),
+    new Date(Date.now() + 61 * 60 * 1000).toUTCString());
+  await assert.rejects(() => staleOnly.auth.status(), error => {
+    assert.match(error.message, /SDK: 49 ч\./);
+    assert.match(error.message, /часы сервера отличаются/);
+    assert.doesNotMatch(error.message, /user%3D|test-hash|456/);
+    return true;
+  });
 
   const unsignedFragment = client('anonymous', undefined, 200, '#tgWebAppStartParam=123');
   await assert.rejects(() => unsignedFragment.auth.login(), /Telegram или ВКонтакте/);

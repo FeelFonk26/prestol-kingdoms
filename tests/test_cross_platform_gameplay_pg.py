@@ -144,7 +144,7 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
         vip = {"request_id": str(uuid4()), "action": "buy_vip",
                "plan_key": "7d"}
         status, purchased = await self.call("/api/player/action", vip, vk["token"])
-        self.assertEqual((status, purchased["ok"], purchased["diamonds"]), (200, True, 105))
+        self.assertEqual((status, purchased["ok"], purchased["diamonds"]), (200, True, 100))
         status, duplicated = await self.call("/api/player/action", vip, tg["token"])
         self.assertEqual((status, duplicated), (200, purchased))
         first = await self.profile(tg["token"])

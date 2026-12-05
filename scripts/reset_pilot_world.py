@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
-import stat
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -152,13 +151,16 @@ async def verify_reset_target(connection, expected_world_id: str) -> dict[str, i
     return counts
 
 
-async def inspect_world(api: dict, expected_world_id: str, *, apply: bool = False):
+async def inspect_world(api: dict, expected_world_id: str, *, apply: bool = False,
+                        expected_counts: dict[str, int] | None = None):
     engine = create_async_engine(api["DATABASE_URL"], pool_pre_ping=True, pool_size=1, max_overflow=0)
     try:
         async with engine.begin() as connection:
             if apply:
                 await connection.execute(text("SELECT pg_advisory_xact_lock(731209, 2606)"))
             counts = await verify_reset_target(connection, expected_world_id)
+            if apply and expected_counts is not None and counts != expected_counts:
+                raise RuntimeError("BLOCKED: row counts changed since the verified backup")
             if apply:
                 tables = ", ".join(f'public."{name}"' for name in sorted(expected_tables()))
                 # No CASCADE: unknown FK dependents must cause a failure and
@@ -262,18 +264,16 @@ async def main_async(expected: str, apply: bool):
 
     ensure_service_topology()
     print("Validated single PRESTOL world. Temporarily stopping the pilot API and bots.")
-    run_systemctl("stop", BOT_SERVICE, API_SERVICE)
-    backup_path = None
     try:
+        run_systemctl("stop", BOT_SERVICE, API_SERVICE)
         ensure_frozen()
         # The backup is made only while all known application writers are stopped.
         # New connections from unexpected services are rejected before deletion.
         counts = await inspect_world(api, expected)
         backup_path = make_backup(api, BACKUP_DIR, expected)
         print("Verified PostgreSQL backup:", backup_path)
-        deleted = await inspect_world(api, expected, apply=True)
-        if deleted != counts:
-            raise RuntimeError("BLOCKED: world changed between backup and reset")
+        deleted = await inspect_world(api, expected, apply=True,
+                                      expected_counts=counts)
         remaining = await inspect_world(api, expected)
         if any(remaining.values()):
             raise RuntimeError("BLOCKED: reset verification failed")

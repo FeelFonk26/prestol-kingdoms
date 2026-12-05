@@ -52,7 +52,6 @@ def keyboard(state: EntryState) -> InlineKeyboardMarkup:
                                   web_app=WebAppInfo(url=settings.MINI_APP_URL))],
             [InlineKeyboardButton(text="👤 Профиль", callback_data="onb:profile"),
              InlineKeyboardButton(text="🔗 Привязать ВК", callback_data="onb:issue")],
-            [InlineKeyboardButton(text="Запросы привязки", callback_data="onb:requests")],
         ])
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⚔️ Создать персонажа" if state.status == "new"
@@ -162,7 +161,7 @@ async def _present_ready(call: CallbackQuery, state: EntryState, heading: str) -
 
 
 async def notify_vk_linked(target_id: int, state: EntryState) -> None:
-    """Deliver the final VK menu to the target after TG source owner approves."""
+    """Notify the verified VK source when the recipient finishes linking."""
     if not settings.VK_COMMUNITY_TOKEN:
         return
     body, kb = vk_menu(state)

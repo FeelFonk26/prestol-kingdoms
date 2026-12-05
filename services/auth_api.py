@@ -327,6 +327,8 @@ async def player_profile(request):
                                          headers={"Cache-Control": "no-store"})
             identities = (await db.execute(select(PlatformIdentity).where(PlatformIdentity.account_id == account.id))).scalars().all()
             connected = {identity.platform for identity in identities}
+            from database.models.platform_identity import FortuneWheelState
+            wheel = await db.get(FortuneWheelState, account.id)
             horns, next_horn_seconds = peek_raid_horns(player)
             return web.json_response({
                 "account_id": account.id,
@@ -341,6 +343,7 @@ async def player_profile(request):
                 "next_horn_seconds": next_horn_seconds,
                 "last_horn_regen": player.last_horn_regen.isoformat() + "Z" if player.last_horn_regen else None,
                 "daily_claimed_at": player.daily_claimed_at.isoformat() + "Z" if player.daily_claimed_at else None,
+                "wheel_last_free_spin_at": wheel.last_free_spin_at.isoformat() + "Z" if wheel and wheel.last_free_spin_at else None,
                 "membership_expires_at": player.membership_expires_at.isoformat() + "Z" if player.membership_expires_at else None,
                 "army": {k: getattr(player.army, k) for k in ("infantry_count", "archer_count", "siege_count", "barracks_level")},
                 "base": {k: getattr(player.base, k) for k in ("hq_level", "wall_level", "wall_hp", "max_wall_hp", "defense_turret_level", "defense_power", "collector_level")},

@@ -378,7 +378,7 @@ function renderStreak() {
   const day=elapsed>48*3600000?1:(state.user.nextStreakDay||1);
   const rewards=[[500,0],[1000,2],[2500,5],[5000,10],[10000,15],[20000,25],[50000,50]];
   const grid=el('streak-grid');
-  if(grid){
+  if(grid && typeof document.createElement === 'function'){
     grid.replaceChildren();
     rewards.forEach(([gold,diamonds],i)=>{
       const card=document.createElement('div');

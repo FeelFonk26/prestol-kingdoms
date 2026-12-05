@@ -94,7 +94,7 @@ async def cmd_help(message: Message):
     if settings.ENABLE_PLATFORM_AUTH:
         await message.answer(
             "👑 <b>ПРЕСТОЛ</b>\n\n"
-            "Нажми «👑 Играть» в меню Telegram или отправь /start, чтобы открыть игру.\n"
+            "Нажми «🎮 Играть» в меню Telegram или отправь /start, чтобы открыть игру.\n"
             "В Mini App доступны крепость, казармы, шахта и защитный щит.\n"
             "Код привязки ВК или Telegram действует 5 минут.",
             parse_mode="HTML",

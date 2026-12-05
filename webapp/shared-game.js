@@ -524,6 +524,8 @@ async function checkAccess(){
   if(checkingAccess||busy)return;
   checkingAccess=true;
   el('retry-auth').disabled=true;
+  el('retry-auth').hidden=false;
+  el('close-stale').hidden=true;
   try {
     const identity=await PrestolAuth.status();
     if(identity.recognized){
@@ -562,6 +564,9 @@ async function checkAccess(){
     el('auth-error').hidden=false;
     el('chat-link').hidden=true;
     safeChatLink=false;
+    const expired = error?.reason === 'telegram_launch_expired';
+    el('retry-auth').hidden=expired;
+    el('close-stale').hidden=!expired;
     notice(error.message);
   }finally{
     checkingAccess=false;
@@ -736,6 +741,15 @@ document.addEventListener('DOMContentLoaded',()=>{
     el('login').click();
   };
   el('retry-auth').onclick=checkAccess;
+  el('close-stale').onclick=()=>{
+    // Telegram cannot refresh signed initData inside an existing WebView.
+    // Explicitly close it; reopening from the bot can provide a new launch.
+    if (typeof window.Telegram?.WebApp?.close === 'function') {
+      window.Telegram.WebApp.close();
+    } else {
+      notice('Закрой окно крестиком наверху и открой игру заново из бота.');
+    }
+  };
   el('retry-entry').onclick=checkAccess;
   checkAccess();
   el('create').onclick=async()=>{

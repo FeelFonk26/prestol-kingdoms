@@ -389,9 +389,13 @@ function drawFortuneWheel() {
     const start=-Math.PI/2-arc/2+i*arc;
     ctx.beginPath();ctx.moveTo(c,c);ctx.arc(c,c,radius,start,start+arc);ctx.closePath();
     ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle='#fbbf24';ctx.lineWidth=3;ctx.stroke();
-    ctx.save();ctx.translate(c,c);ctx.rotate(start+arc/2);
+    const angle = start + arc/2;
+    ctx.save();ctx.translate(c,c);ctx.rotate(angle);
+    // Sectors on the left must not render their labels upside down.
+    const leftSide = Math.cos(angle) < 0;
+    if (leftSide) ctx.rotate(Math.PI);
     ctx.fillStyle='#fff';ctx.font='bold 24px sans-serif';ctx.textAlign='center';
-    ctx.fillText(label,185,8);ctx.restore();
+    ctx.fillText(label,leftSide ? -185 : 185,8);ctx.restore();
   });
   ctx.beginPath();ctx.arc(c,c,radius,0,2*Math.PI);ctx.strokeStyle='#e8a727';ctx.lineWidth=15;ctx.stroke();
   ctx.beginPath();ctx.arc(c,c,35,0,2*Math.PI);ctx.fillStyle='#ffcf4b';ctx.fill();

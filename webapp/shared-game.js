@@ -736,7 +736,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const details = el('account-details');
     if (!details || !signedIn) return;
     details.open = !details.open;
-    profileToggle.setAttribute('aria-expanded', String(details.open));
+    profileToggle.setAttribute?.('aria-expanded', String(details.open));
     if (details.open) details.scrollIntoView?.({block:'nearest'});
   };
   el('login').onclick=async()=>{

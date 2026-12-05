@@ -18,6 +18,9 @@ class TelegramLaunchError(ValueError):
 # or resume a Mini App. Five minutes was too short for a real session.
 # HMAC is still mandatory, with a bounded maximum age of one day.
 DEFAULT_LAUNCH_MAX_AGE_SECONDS = 24 * 60 * 60
+# Telegram and the API host may differ slightly in time. Never use this grace
+# period to extend the 24-hour expiry, and require a valid bot-token HMAC first.
+DEFAULT_FUTURE_SKEW_SECONDS = 5 * 60
 
 
 def verify_telegram_launch(query: str, bot_token: str, *, now: int | None = None, max_age: int = DEFAULT_LAUNCH_MAX_AGE_SECONDS) -> tuple[int, str, int]:
@@ -57,7 +60,9 @@ def verify_telegram_launch(query: str, bot_token: str, *, now: int | None = None
     except (KeyError, ValueError, TypeError) as exc:
         raise TelegramLaunchError("telegram_launch_invalid") from exc
     current = int(time.time()) if now is None else now
-    if timestamp > current or current - timestamp >= max_age:
+    if timestamp > current + DEFAULT_FUTURE_SKEW_SECONDS:
+        raise TelegramLaunchError("telegram_clock_skew")
+    if current - timestamp >= max_age:
         raise TelegramLaunchError("telegram_launch_expired")
     if type(uid) is not int or not 0 < uid < 2**63:
         raise TelegramLaunchError("telegram_launch_invalid")

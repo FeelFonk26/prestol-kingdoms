@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.html'), 'utf8');
 const source = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.js'), 'utf8');
 
-function gameFixture({recognized = true, profileFailure = false} = {}) {
+function gameFixture({recognized = true, profileFailure = false, expiredAuth = false} = {}) {
   const tags = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)];
   const elements = new Map(tags.map(match => [match[1], {
     id: match[1], hidden: /\bhidden(?:\s|>|=)/.test(match[0]),
@@ -44,8 +44,16 @@ function gameFixture({recognized = true, profileFailure = false} = {}) {
     army: {infantry_count: 10, archer_count: 5, siege_count: 0, barracks_level: 1},
   };
   const calls = [];
+  const closeCalls = [];
   const PrestolAuth = {
-    status: async () => ({recognized, platform:'telegram', chat_url:'https://t.me/PrestolKingdomsBot'}),
+    status: async () => {
+      if (expiredAuth) {
+        const error = new Error('Telegram подписал данные больше суток назад');
+        error.reason = 'telegram_launch_expired';
+        throw error;
+      }
+      return {recognized, platform:'telegram', chat_url:'https://t.me/PrestolKingdomsBot'};
+    },
     login: async () => {calls.push('login'); return p.account_id;},
     profile: async () => {
       calls.push('profile');
@@ -60,12 +68,12 @@ function gameFixture({recognized = true, profileFailure = false} = {}) {
   };
   const fetch = async () => ({ok:true, text:async () => '<section></section>'});
   vm.runInNewContext(source, {
-    document, window: {confirm: () => true}, PrestolAuth, fetch,
+    document, window: {confirm: () => true, Telegram: {WebApp: {close: () => closeCalls.push(true)}}}, PrestolAuth, fetch,
     setInterval: () => {}, crypto: {randomUUID:()=>'test-id'}, navigator:{},
     console,
   }, {filename:'shared-game.js'});
   return {
-    calls, tasks, elements,
+    calls, tasks, elements, closeCalls,
     async open() {
       listeners.DOMContentLoaded();
       // Entry probe runs asynchronously and presses the hidden login button.
@@ -108,6 +116,18 @@ function gameFixture({recognized = true, profileFailure = false} = {}) {
   assert.equal(failedGame.get('main-content').hidden, true);
   assert.equal(failedGame.get('auth-error').hidden, false);
   assert.match(failedGame.get('status').textContent, /API temporarily unreachable/);
+
+  const stale = gameFixture({expiredAuth:true});
+  await stale.open();
+  assert.deepEqual(stale.calls, []);
+  assert.equal(stale.get('auth-error').hidden, false);
+  assert.equal(stale.get('retry-auth').hidden, true,
+    'Repeating the same expired signed data cannot fix the login');
+  assert.equal(stale.get('close-stale').hidden, false);
+  assert.equal(stale.get('main-content').hidden, true);
+  stale.get('close-stale').click();
+  assert.equal(stale.closeCalls.length, 1, 'Use the native Telegram WebView close');
+  assert.match(stale.get('status').textContent, /больше суток/);
 
   console.log('Mini App entry-to-kingdom UI tests passed.');
 })().catch(error => {console.error(error); process.exitCode = 1;});

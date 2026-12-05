@@ -100,7 +100,7 @@ def _menu(state):
             "✅ Ты подтвердил запрос во ВКонтакте.\n"
             "🔐 Теперь владелец героя должен подтвердить его в Telegram.\n\n"
             "Открой личные сообщения @PrestolKingdomsBot, нажми "
-            "«📩 Запросы привязки» и «✅ Разрешить №1». "
+            "Проверь, что обе платформы показывают одного героя. "
             "Лишь после этого герой откроется здесь.\n\n"
             "Не создавай второго персонажа. Код действует 5 минут.",
             _keyboard(
@@ -133,7 +133,7 @@ def _menu(state):
                 [_text_button(VK_ARMY), _text_button(VK_MARKET)],
                 [_text_button(VK_DAILY), _text_button(VK_VIP)],
                 [_text_button(VK_RECHARGE), _text_button(VK_TOP)],
-                [_text_button(VK_LINK_TG), _text_button("Запросы привязки")],
+                [_text_button(VK_LINK_TG)],
                 inline=False,
             )
         )

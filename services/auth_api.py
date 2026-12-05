@@ -383,9 +383,9 @@ async def player_avatar(request):
     data = await fetch_telegram_avatar(telegram_id, settings.BOT_TOKEN)
     if not data:
         return web.Response(status=204, headers=headers)
-    if data.startswith(b"\\xff\\xd8\\xff"):
+    if data.startswith(b"\xff\xd8\xff"):
         mime = "image/jpeg"
-    elif data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
         mime = "image/png"
     elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         mime = "image/webp"

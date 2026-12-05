@@ -43,7 +43,7 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(menu.keyboard), 4)
         buttons = [b.text for row in menu.keyboard for b in row]
         self.assertIn("🔗 Привязать ВК", buttons)
-        self.assertIn("📩 Запросы привязки", buttons)
+        self.assertNotIn("📩 Запросы привязки", buttons)
 
     async def test_play_chat_button_sends_inline_signed_web_app(self):
         """Authenticated launch must be an InlineKeyboardButton, never ReplyKeyboardButton.web_app."""

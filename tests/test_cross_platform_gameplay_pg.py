@@ -133,7 +133,7 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
         daily = {"request_id": str(uuid4()), "action": "claim_daily"}
         status, reward = await self.call("/api/player/action", daily, tg["token"])
         self.assertEqual((status, reward["ok"], reward["gold"], reward["diamonds"]),
-                         (200, True, 1500, 405))
+                         (200, True, 1500, 400))
         status, denied = await self.call("/api/player/action", {
             "request_id": str(uuid4()), "action": "claim_daily"}, vk["token"])
         self.assertEqual((status, denied["ok"], denied["gold"]), (200, False, 1500))

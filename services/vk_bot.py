@@ -384,7 +384,7 @@ async def handle_platform_message(http, message, uid, content):
                              "listing_id": listing.id}
                 ))
             keyboard = _keyboard(*buttons, _text_button(VK_MENU, color="secondary"))
-        elif (words == VK_DAILY or game_payload or
+        elif (words in (VK_DAILY, "🎁 Ежедневная награда") or game_payload or
               normal.split(" ", 1)[0] in ("/sell", "/buy", "/cancel_sell")):
             request_id = verified_vk_action_id(uid, message)
             if game_payload:
@@ -397,7 +397,7 @@ async def handle_platform_message(http, message, uid, content):
                     "market_cancel": ("listing_id",),
                 }[action]
                 args = {key: game_payload.get(key) for key in keys}
-            elif words == VK_DAILY:
+            elif words in (VK_DAILY, "🎁 Ежедневная награда"):
                 action, args = "claim_daily", {}
             else:
                 command = words.split()
@@ -455,7 +455,7 @@ async def handle_platform_message(http, message, uid, content):
                 [_text_button(VK_TOP_GOLD), _text_button(VK_TOP_ARMY)],
                 _text_button(VK_TOP_CASTLE),
             )
-        elif words == VK_RECHARGE:
+        elif words in (VK_RECHARGE, "📯 Восстановить рог"):
             body = ("📯 Восстановить один боевой рог за 3 игровых алмаза?\n"
                     "При максимальном запасе покупка не спишет алмазы.")
             keyboard = _keyboard(

@@ -1,0 +1,39 @@
+<!-- Shared, server-authoritative rewards and VIP for both VK/TG Mini Apps -->
+<section id="tab-rewards" class="tab-pane" aria-label="Награды и VIP">
+  <div class="tab-guide-banner">
+    <div class="guide-icon">🎁</div>
+    <div class="guide-text">
+      <h4>Подарки королевства</h4>
+      <p>Ежедневная награда доступна раз в 24 часа. </p>
+    </div>
+  </div>
+  <div class="section-heading"><h3>Ежедневный сундук</h3></div>
+  <div class="infra-row-card">
+    <div class="infra-card-body">
+      <div class="infra-content-block">
+        <h4>🎁 Подарок дня</h4>
+        <p>500 🪙 золота + 5 💎 алмазов. VIP получает вдвое больше.</p>
+        <p id="daily-status" role="status">Проверяем, доступна ли награда…</p>
+        <button class="btn btn-gold" type="button" id="btn-daily" disabled>
+          🎁 Забрать награду
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="section-heading"><h3>👑 Королевский VIP</h3></div>
+  <p id="vip-status" role="status">Проверяем статус подписки…</p>
+  <div class="infra-row-card">
+    <div class="infra-card-body">
+      <div class="infra-content-block">
+        <p>VIP даёт удвоенную ежедневную награду и +50% к добыче шахты.
+          Оплата игровыми алмазами.</p>
+        <button class="btn btn-secondary" type="button" id="btn-vip-2d">👑 2 дня · 100 💎</button>
+        <button class="btn btn-secondary" type="button" id="btn-vip-7d">👑 7 дней · 300 💎</button>
+        <button class="btn btn-secondary" type="button" id="btn-vip-28d">👑 28 дней · 1000 💎</button>
+      </div>
+    </div>
+  </div>
+  <div class="section-heading"><h3>Инвентарь</h3></div>
+  <ul id="inventory-items" aria-label="Предметы персонажа"></ul>
+  <p id="inventory-empty" hidden>В инвентаре пока пусто.</p>
+</section>

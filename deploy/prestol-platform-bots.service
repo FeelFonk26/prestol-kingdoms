@@ -1,0 +1,27 @@
+# Install only during an approved maintenance window AFTER all legacy writers
+# are intentionally stopped and the fresh PostgreSQL import is verified.
+# This is a NEW service; do not overwrite the existing prestol.service.
+[Unit]
+Description=Prestol - shared-world Telegram and VK bots (no HTTP server)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=prestol
+Group=prestol
+WorkingDirectory=/opt/prestol-platform-pilot
+EnvironmentFile=/etc/prestol-platform-bots.env
+# Prevent a second Telegram getUpdates / VK Long Poll worker and
+# prevent stale SQLite API writes if the old service remains online.
+ExecStartPre=/bin/sh -ec '! systemctl is-active --quiet prestol.service'
+ExecStartPre=/bin/sh -ec '! systemctl is-active --quiet prestol-api.service'
+ExecStart=/opt/prestol-platform-pilot/.venv/bin/python main.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

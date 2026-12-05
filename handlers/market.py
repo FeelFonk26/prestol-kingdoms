@@ -8,6 +8,7 @@ from database.crud.market_crud import (
     get_active_listings,
     create_market_listing,
     buy_market_item,
+    cancel_market_listing,
     ALLOWED_ITEM_TYPES
 )
 from keyboards.inline import market_actions_keyboard, vip_keyboard
@@ -125,6 +126,16 @@ async def cmd_sell(message: Message, current_user: User, session: AsyncSession):
     currency = args[3]
     success, msg = await create_market_listing(session, current_user, item_type, currency, price)
     await message.answer(msg, parse_mode="Markdown")
+
+@router.message(Command("cancel_sell"))
+async def cmd_cancel_sell(message: Message, current_user: User, session: AsyncSession):
+    args = message.text.split() if message.text else []
+    if len(args) != 2 or not args[1].isdigit() or int(args[1]) <= 0:
+        await message.answer("Формат: /cancel_sell <номер объявления>")
+        return
+    success, msg = await cancel_market_listing(session, current_user, int(args[1]))
+    await message.answer(msg)
+
 
 @router.message(Command("buy"))
 async def cmd_buy(message: Message, current_user: User, session: AsyncSession):

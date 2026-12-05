@@ -7,9 +7,24 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User
 from database.crud.user_crud import get_user
+from core.config import settings
+from database.models.platform_identity import PlatformIdentity, PlayerAccount
 from services.battle_engine import execute_attack
 
 router = Router(name="battle")
+
+async def telegram_target(session: AsyncSession, telegram_id: int):
+    """Use the linked character's internal key, not the public Telegram ID."""
+    if settings.ENABLE_PLATFORM_AUTH:
+        query = (select(PlayerAccount.legacy_telegram_id)
+                 .join(PlatformIdentity, PlatformIdentity.account_id == PlayerAccount.id)
+                 .where(PlatformIdentity.platform == "telegram",
+                        PlatformIdentity.external_id == telegram_id))
+        internal_id = (await session.execute(query)).scalar_one_or_none()
+        if internal_id is not None:
+            return await get_user(session, internal_id)
+    return await get_user(session, telegram_id)
+
 
 @router.message(Command("attack"))
 @router.message(Command("raid"))
@@ -22,7 +37,7 @@ async def cmd_attack(message: Message, current_user: User, session: AsyncSession
         if target_tg_user.is_bot:
             await message.answer("🤖 You cannot attack bots, Commander!")
             return
-        defender = await get_user(session, target_tg_user.id)
+        defender = await telegram_target(session, target_tg_user.id)
         if not defender:
             await message.answer("❌ This user hasn't registered in PikoBot yet!")
             return
@@ -43,7 +58,7 @@ async def cmd_attack(message: Message, current_user: User, session: AsyncSession
 
         target_str = args[1].replace("@", "")
         if target_str.isdigit():
-            defender = await get_user(session, int(target_str))
+            defender = await telegram_target(session, int(target_str))
         else:
             stmt = (
                 select(User)

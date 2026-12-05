@@ -1,0 +1,34 @@
+<!-- One server-authoritative PvP interface shared by VK and Telegram Mini Apps -->
+<section id="tab-raids" class="tab-pane" aria-label="Сражения">
+  <div class="tab-guide-banner">
+    <div class="guide-icon">⚔️</div>
+    <div class="guide-text">
+      <h4>Рейды и сражения</h4>
+      <p>Нападай на крепости других героев. За атаку расходуется один боевой рог, а исход зависит от силы войск.</p>
+    </div>
+  </div>
+  <div class="section-heading"><h3>📯 Боевые рога</h3></div>
+  <div class="infra-row-card">
+    <div class="infra-card-body">
+      <div class="infra-content-block">
+        <p id="raid-horns-status" role="status">Проверяем доступность походов…</p>
+        <button class="btn btn-secondary" type="button" id="btn-recharge-horn">📯 Восстановить 1 рог · 3 💎</button>
+      </div>
+    </div>
+  </div>
+  <div class="section-heading"><h3>🏰 Соседние королевства</h3></div>
+  <div id="raid-targets" aria-live="polite">Загружаем доступные крепости…</div>
+  <button class="btn btn-secondary" type="button" id="btn-reload-opponents">🔄 Обновить список</button>
+  <button class="btn btn-secondary" type="button" id="btn-more-opponents" hidden>Другие королевства →</button>
+  <div class="section-heading"><h3>📜 Результат битвы</h3></div>
+  <pre id="raid-report" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit" aria-live="polite">Выбери цель для нападения.</pre>
+  <div class="section-heading"><h3>📖 История походов</h3></div>
+  <div id="raid-history" aria-live="polite">Загружаем историю…</div>
+  <div class="section-heading"><h3>🏆 Рейтинг королевств</h3></div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px">
+    <button class="btn btn-secondary" type="button" id="rank-gold">🪙 Богатейшие</button>
+    <button class="btn btn-secondary" type="button" id="rank-army">⚔️ Сильнейшие</button>
+    <button class="btn btn-secondary" type="button" id="rank-castle">🏰 Крепости</button>
+  </div>
+  <div id="rankings" aria-live="polite">Загружаем рейтинг…</div>
+</section>

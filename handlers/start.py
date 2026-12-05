@@ -6,6 +6,8 @@ from database.models import User
 from keyboards.inline import main_menu_keyboard, flood_verify_dm_keyboard
 from keyboards.reply import main_reply_keyboard
 from middlewares.rate_limit import is_user_flood_blocked, unblock_user_flood
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from core.config import settings
 
 router = Router(name="start")
 
@@ -28,8 +30,13 @@ async def cmd_start(message: Message, current_user: User):
     is_private = (message.chat.type == "private")
     args = message.text.split()[1] if len(message.text.split()) > 1 else ""
 
+    if is_private and settings.ENABLE_PLATFORM_AUTH and args != "verify":
+        from handlers.onboarding import send_entry
+        await send_entry(message, args)
+        return
+
     # Check if user arrived via flood verification link or is currently flood blocked
-    if is_private and (args == "verify" or is_user_flood_blocked(current_user.telegram_id)):
+    if is_private and (args == "verify" or is_user_flood_blocked(message.from_user.id)):
         await message.answer(
             "🛡️ **ANTI-FLOOD SECURITY CLEARANCE**\n\n"
             "Your account was flagged for rapid command execution in a group chat.\n\n"
@@ -84,6 +91,15 @@ async def cb_do_verify_flood(call: CallbackQuery):
 
 @router.message(Command("help"))
 async def cmd_help(message: Message):
+    if settings.ENABLE_PLATFORM_AUTH:
+        await message.answer(
+            "👑 <b>ПРЕСТОЛ</b>\n\n"
+            "Нажми «👑 Играть» в меню Telegram или отправь /start, чтобы открыть игру.\n"
+            "В Mini App доступны крепость, казармы, шахта и защитный щит.\n"
+            "Код привязки ВК или Telegram действует 5 минут.",
+            parse_mode="HTML",
+        )
+        return
     help_text = (
         "📜 **PikoBot Command Handbook:**\n\n"
         "🎮 **Core Commands:**\n"

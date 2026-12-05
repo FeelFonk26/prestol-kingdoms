@@ -5,13 +5,16 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, UserBase
 from core.config import settings
+from database.crud.army_crud import lock_army_player
 
 async def get_base(session: AsyncSession, user_id: int) -> UserBase | None:
     stmt = select(UserBase).options(selectinload(UserBase.user)).where(UserBase.user_id == user_id)
     res = await session.execute(stmt)
     return res.scalar_one_or_none()
 
-async def upgrade_hq(session: AsyncSession, user: User) -> tuple[bool, str]:
+async def upgrade_hq(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     base = user.base
     if not base:
         return False, "Base not found!"
@@ -26,10 +29,15 @@ async def upgrade_hq(session: AsyncSession, user: User) -> tuple[bool, str]:
     base.max_wall_hp += 250
     base.wall_hp = base.max_wall_hp
     base.defense_power += 50
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, f"🏰 HQ upgraded to Level {base.hq_level}! Max Wall HP is now {base.max_wall_hp} & Defense Power is {base.defense_power}."
 
-async def upgrade_wall(session: AsyncSession, user: User) -> tuple[bool, str]:
+async def upgrade_wall(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     base = user.base
     cost = base.wall_level * 1000
     if user.gold_coins < cost:
@@ -39,10 +47,15 @@ async def upgrade_wall(session: AsyncSession, user: User) -> tuple[bool, str]:
     base.wall_level += 1
     base.max_wall_hp += 300
     base.wall_hp = base.max_wall_hp
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, f"🧱 Wall upgraded to Level {base.wall_level}! Wall HP restored & increased to {base.max_wall_hp}."
 
-async def repair_wall(session: AsyncSession, user: User) -> tuple[bool, str]:
+async def repair_wall(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     base = user.base
     if base.wall_hp >= base.max_wall_hp:
         return False, "Wall is already at 100% capacity!"
@@ -54,10 +67,15 @@ async def repair_wall(session: AsyncSession, user: User) -> tuple[bool, str]:
     
     user.gold_coins -= cost
     base.wall_hp = base.max_wall_hp
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, f"🛠️ Wall successfully repaired back to full {base.max_wall_hp} HP! (-{cost:,} 🪙)"
 
-async def upgrade_turret(session: AsyncSession, user: User) -> tuple[bool, str]:
+async def upgrade_turret(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     base = user.base
     cost = base.defense_turret_level * 1200
     if user.gold_coins < cost:
@@ -66,10 +84,15 @@ async def upgrade_turret(session: AsyncSession, user: User) -> tuple[bool, str]:
     user.gold_coins -= cost
     base.defense_turret_level += 1
     base.defense_power += 75
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, f"🗼 Defense Turrets upgraded to Level {base.defense_turret_level}! Defense Power is now {base.defense_power}."
 
-async def upgrade_mine(session: AsyncSession, user: User) -> tuple[bool, str]:
+async def upgrade_mine(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     base = user.base
     if not base:
         return False, "Base not found!"
@@ -79,12 +102,17 @@ async def upgrade_mine(session: AsyncSession, user: User) -> tuple[bool, str]:
     
     user.gold_coins -= cost
     base.collector_level += 1
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     prod = base.collector_level * 5
     vip_prod = int(prod * 1.5)
     return True, f"⛏️ Gold Mine upgraded to Level {base.collector_level}! Gold Production is now ~{prod} 🪙/min (VIP: ~{vip_prod} 🪙/min)!"
 
-async def collect_mine(session: AsyncSession, user: User) -> tuple[bool, int, str]:
+async def collect_mine(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, int, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     base = user.base
     now = datetime.utcnow()
     diff_minutes = int((now - base.last_collected_at).total_seconds() / 60)
@@ -100,10 +128,15 @@ async def collect_mine(session: AsyncSession, user: User) -> tuple[bool, int, st
     
     user.gold_coins += amount
     base.last_collected_at = now
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, amount, f"⛏️ Collected {amount:,} 🪙 Gold from your Mine! (Accumulated over {capped_minutes} mins)."
 
-async def activate_shield(session: AsyncSession, user: User, hours: int = 12) -> tuple[bool, str]:
+async def activate_shield(session: AsyncSession, user: User, hours: int = 12, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     base = user.base
     cost = settings.SHIELD_COST_DIAMONDS
     if user.diamonds < cost:
@@ -113,7 +146,10 @@ async def activate_shield(session: AsyncSession, user: User, hours: int = 12) ->
     current_shield = base.shield_until if base.shield_until and base.shield_until > now else now
     base.shield_until = current_shield + timedelta(hours=hours)
     user.diamonds -= cost
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     
     diff = base.shield_until - now
     total_hours = int(diff.total_seconds() / 3600)

@@ -3,6 +3,17 @@ from datetime import datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, BattleLog
 from core.config import settings
+from database.crud.army_crud import lock_players, lock_army_player
+
+def player_report_name(player: User) -> str:
+    """Only Telegram identities get a Telegram deep link; VK keys are negative."""
+    plain = " ".join((player.full_name or "Воин").split())[:100]
+    for char in "*_[]()`":
+        plain = plain.replace(char, "")
+    if player.telegram_id > 0:
+        return f"[{plain}](tg://user?id={player.telegram_id})"
+    return plain
+
 
 class BattleResult:
     def __init__(
@@ -20,6 +31,25 @@ class BattleResult:
         self.attacker_losses = attacker_losses
         self.wall_damage = wall_damage
         self.battle_report = battle_report
+
+def peek_raid_horns(user: User) -> tuple[int, int]:
+    """Show regenerated PvP energy without mutating the player on a GET.
+
+    The action-side get_current_raid_horns persists regeneration when it needs
+    to spend energy. The read path must not need a commit or give stale 0/3.
+    """
+    now = datetime.utcnow()
+    horns = user.raid_horns if user.raid_horns is not None else 3
+    if horns >= 3:
+        return 3, 0
+    last_regen = user.last_horn_regen or user.created_at or now
+    elapsed = max(0, (now - last_regen).total_seconds())
+    refreshed = min(3, horns + int(elapsed // (15 * 60)))
+    if refreshed >= 3:
+        return 3, 0
+    remaining = max(1, int((15 * 60) - (elapsed % (15 * 60))))
+    return refreshed, remaining
+
 
 def get_current_raid_horns(user: User) -> tuple[int, int]:
     """Calculate current horns and seconds until next regeneration."""
@@ -44,7 +74,9 @@ def get_current_raid_horns(user: User) -> tuple[int, int]:
 
     return horns, rem_secs
 
-async def recharge_war_horn(session: AsyncSession, user: User) -> tuple[bool, str]:
+async def recharge_war_horn(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     horns, _ = get_current_raid_horns(user)
     if horns >= 3:
         return False, "📯 War Horns are already at maximum capacity (3/3)!"
@@ -54,18 +86,26 @@ async def recharge_war_horn(session: AsyncSession, user: User) -> tuple[bool, st
     user.diamonds -= 3
     user.raid_horns = min(3, horns + 1)
     user.last_horn_regen = datetime.utcnow()
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return True, f"📯 **War Horn Sounded!** +1 Raid Energy ready ({user.raid_horns}/3) (-3 💎)."
 
 async def execute_attack(
     session: AsyncSession,
     attacker: User,
-    defender: User
+    defender: User,
+    *,
+    commit: bool = True,
+    already_locked: bool = False
 ) -> tuple[bool, str, BattleResult | None]:
     # 1. Validation Checks
     if attacker.telegram_id == defender.telegram_id:
         return False, "❌ You cannot attack your own base, General!", None
 
+    if not already_locked:
+        attacker, defender = await lock_players(session, attacker, defender)
     if attacker.army.total_troops < 5:
         return False, "❌ You need at least 5 troops in your Army to launch an attack! Train more in `/barracks`.", None
 
@@ -139,8 +179,8 @@ async def execute_attack(
 
         report = (
             f"⚔️ **VICTORY REPORT: RAID SUCCESSFUL!** 💥\n\n"
-            f"🏴‍☠️ **Attacker:** [{attacker.full_name}](tg://user?id={attacker.telegram_id})\n"
-            f"🏰 **Defender:** [{defender.full_name}](tg://user?id={defender.telegram_id})\n\n"
+            f"🏴‍☠️ **Attacker:** {player_report_name(attacker)}\n"
+            f"🏰 **Defender:** {player_report_name(defender)}\n\n"
             f"📊 **Combat Stats:**\n"
             f"• Attack Force: `{attacker_roll:,}` 🔥\n"
             f"• Defense Force: `{defender_roll:,}` 🛡️\n\n"
@@ -175,7 +215,10 @@ async def execute_attack(
             created_at=now
         )
         session.add(log)
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         return True, report, battle_result
 
     else:
@@ -186,15 +229,15 @@ async def execute_attack(
         defender.base.wall_hp = max(0, defender.base.wall_hp - wall_damage)
 
         # Defender collects defense bounty (5% of attacker gold, up to 10,000)
-        defense_bounty = min(10000, max(50, int(attacker.gold_coins * 0.05)))
+        defense_bounty = min(attacker.gold_coins, 10000, max(50, int(attacker.gold_coins * 0.05)))
         attacker.gold_coins = max(0, attacker.gold_coins - defense_bounty)
         defender.gold_coins += defense_bounty
 
         report = (
             f"🛡️ **BATTLE REPORT: ATTACK REPELLED!** ❌\n\n"
             f"🏰 **Defender's fortress stood resolute!**\n\n"
-            f"🏴‍☠️ **Attacker:** [{attacker.full_name}](tg://user?id={attacker.telegram_id})\n"
-            f"🏰 **Defender:** [{defender.full_name}](tg://user?id={defender.telegram_id})\n\n"
+            f"🏴‍☠️ **Attacker:** {player_report_name(attacker)}\n"
+            f"🏰 **Defender:** {player_report_name(defender)}\n\n"
             f"📊 **Combat Stats:**\n"
             f"• Attack Force: `{attacker_roll:,}` 🔥\n"
             f"• Defense Force: `{defender_roll:,}` 🛡️\n\n"
@@ -225,5 +268,8 @@ async def execute_attack(
             created_at=now
         )
         session.add(log)
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         return True, report, battle_result

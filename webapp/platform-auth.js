@@ -71,7 +71,7 @@ window.PrestolAuth = (() => {
       if (typeof data !== 'string' || !data || data.length > 16384) return;
       const params = new URLSearchParams(data);
       const rawDate = params.get('auth_date');
-      const authDate = /^\\d{1,12}$/.test(rawDate || '') ? Number(rawDate) : 0;
+      const authDate = /^\d{1,12}$/.test(rawDate || '') ? Number(rawDate) : 0;
       const hash = params.get('hash');
       // The SDK's value is still returned to the backend for verification even
       // if fields are malformed. Never repair or rewrite the signed payload.

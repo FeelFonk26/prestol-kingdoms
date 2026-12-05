@@ -1,10 +1,12 @@
 """Caller owns transaction. PostgreSQL row locking required for concurrent production writes."""
 import json
+import secrets
+from datetime import timedelta
 from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from database.models.user import User
-from database.models.platform_identity import PlayerAccount, GameplayReceipt
+from database.models.platform_identity import PlayerAccount, GameplayReceipt, FortuneWheelState
 from database.crud import army_crud, base_crud, user_crud, market_crud
 from services.battle_engine import execute_attack, recharge_war_horn
 from services.platform_accounts import digest, now_utc
@@ -34,10 +36,14 @@ async def execute_action(db, account_id, body):
         raise ValueError("Invalid request")
     request_id = str(UUID(body["request_id"]))
     action = body.get("action")
-    if not isinstance(action, str) or action not in (*ACTIONS, *MARKET_ACTIONS, "train_troops", "buy_vip", "raid"):
+    if not isinstance(action, str) or action not in (*ACTIONS, *MARKET_ACTIONS, "train_troops", "buy_vip", "raid", "spin_wheel"):
         raise ValueError("Invalid action")
     args = {}
-    if action == "train_troops":
+    if action == "spin_wheel":
+        if type(body.get("paid", False)) is not bool:
+            raise ValueError("Invalid wheel spin mode")
+        args = {"paid": body.get("paid", False)}
+    elif action == "train_troops":
         troop, amount = body.get("troop_type"), body.get("amount")
         if not isinstance(troop, str) or troop not in army_crud.TROOP_PRICES or type(amount) is not int or not 1 <= amount <= 1000:
             raise ValueError("Invalid troops")
@@ -122,6 +128,52 @@ async def execute_action(db, account_id, body):
                     "loot_gold": outcome.loot_gold if outcome else 0,
                     "loot_diamonds": outcome.loot_diamonds if outcome else 0,
                     "defender_account_id": opponent.id}
+    elif action == "spin_wheel":
+        # Account row lock serializes both Telegram and VK requests. The
+        # receipt makes retries return the identical prize without minting twice.
+        player = (await db.execute(select(User).where(User.telegram_id == account.legacy_telegram_id)
+            .options(selectinload(User.army), selectinload(User.base)).with_for_update())).scalar_one_or_none()
+        if player is None or player.army is None or player.base is None:
+            raise ValueError("Character incomplete")
+        wheel = await db.get(FortuneWheelState, account_id)
+        if wheel is None:
+            wheel = FortuneWheelState(account_id=account_id)
+            db.add(wheel)
+            await db.flush()
+        now = now_utc()
+        paid = args["paid"]
+        if not paid and wheel.last_free_spin_at and now - wheel.last_free_spin_at < timedelta(hours=24):
+            response = {"ok": False, "message": "Бесплатное вращение пока недоступно.",
+                        "gold": player.gold_coins, "diamonds": player.diamonds,
+                        "troops": player.army.total_troops, "raid_horns": player.raid_horns}
+        elif paid and player.diamonds < 5:
+            response = {"ok": False, "message": "Для дополнительного вращения нужно 5 алмазов.",
+                        "gold": player.gold_coins, "diamonds": player.diamonds,
+                        "troops": player.army.total_troops, "raid_horns": player.raid_horns}
+        else:
+            if paid:
+                player.diamonds -= 5
+            else:
+                wheel.last_free_spin_at = now
+            index = secrets.randbelow(8)
+            prizes = ("1 000 золота", "10 алмазов", "50 пехотинцев",
+                      "10 лучников", "5 000 золота", "2 осадных орудия",
+                      "25 алмазов", "щит на 12 часов")
+            if index == 0: player.gold_coins += 1000
+            elif index == 1: player.diamonds += 10
+            elif index == 2: player.army.infantry_count += 50
+            elif index == 3: player.army.archer_count += 10
+            elif index == 4: player.gold_coins += 5000
+            elif index == 5: player.army.siege_count += 2
+            elif index == 6: player.diamonds += 25
+            else:
+                expiry = player.base.shield_until
+                player.base.shield_until = max(now, expiry) + timedelta(hours=12) if expiry else now + timedelta(hours=12)
+            response = {"ok": True, "message": "Колесо фортуны: " + prizes[index],
+                        "prize_index": index, "paid": paid,
+                        "last_free_spin_at": wheel.last_free_spin_at.isoformat() if wheel.last_free_spin_at else None,
+                        "gold": player.gold_coins, "diamonds": player.diamonds,
+                        "troops": player.army.total_troops, "raid_horns": player.raid_horns}
     elif action in MARKET_ACTIONS:
         # The CRUD layer locks buyer/seller User rows in ID order before
         # touching listings. Do not pre-lock the buyer here: that could

@@ -12,19 +12,26 @@ let existingChoice = false;
 let safeChatLink = false;
 let nextOpponentCursor = null;
 const el = id => document.getElementById(id);
+let noticeTimer;
 function notice(message) {
   // Errors during sign-in remain visible on the entry screen, while actions
   // in the loaded kingdom use an always-visible status line above the game.
   const entry = el('status');
   const game = el('game-status');
   if (entry) entry.textContent = message;
-  if (game) game.textContent = message;
+  if (game) {
+    game.textContent = message;
+    if (typeof clearTimeout === 'function') clearTimeout(noticeTimer);
+    if (message && typeof setTimeout === 'function') noticeTimer = setTimeout(() => { game.textContent = ''; }, 4200);
+  }
 }
 function showKingdom(ready) {
   el('auth-panel').hidden = ready;
   el('game-toolbar').hidden = !ready;
   el('main-content').hidden = !ready;
   el('game-nav').hidden = !ready;
+  if (el('quick-actions')) el('quick-actions').hidden = !ready;
+  if (!ready && el('quick-guide-panel')) el('quick-guide-panel').hidden = true;
 }
 function renderUserProfile() {
   const nameEl = document.getElementById('user-name');
@@ -280,6 +287,10 @@ function renderRewards() {
       ? '✅ Сундук готов. Забери ежедневную награду!'
       : '⏳ Следующая награда через ' + Math.floor(mins / 60) + ' ч ' + (mins % 60) + ' мин';
   }
+  const quick = el('quick-daily');
+  if (quick) quick.disabled = !ready || busy;
+  const quickStatus = el('quick-daily-status');
+  if (quickStatus) quickStatus.textContent = ready ? 'Забрать награду' : 'Уже получено';
   if (button) button.disabled = !ready || busy; // Keep same-action retry possible after network ambiguity
   const vip = el('vip-status');
   if (vip) {
@@ -581,6 +592,10 @@ async function checkAccess(){
   }
 }
 document.addEventListener('DOMContentLoaded',()=>{
+  const quickDaily = el('quick-daily');
+  if (quickDaily) quickDaily.onclick = () => act('claim_daily');
+  const quickGuide = el('quick-guide');
+  if (quickGuide) quickGuide.onclick = () => { const panel = el('quick-guide-panel'); if (panel) { panel.hidden = !panel.hidden; panel.open = !panel.hidden; } };
   const profileToggle = el('profile-toggle');
   if (profileToggle) profileToggle.onclick = () => {
     const details = el('account-details');

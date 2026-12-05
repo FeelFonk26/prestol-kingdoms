@@ -1,10 +1,11 @@
 from typing import Callable, Dict, Any, Awaitable
+import re
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery
 from core.database import AsyncSessionLocal
 from core.config import settings
 from database.crud.user_crud import get_user, get_or_create_user
-from services.chat_onboarding import entry_state
+from services.chat_onboarding import entry_state, waiting_for_registration_name
 from database.models.platform_identity import PlayerAccount
 
 class AuthAndDatabaseMiddleware(BaseMiddleware):
@@ -51,6 +52,21 @@ class AuthAndDatabaseMiddleware(BaseMiddleware):
                     # A new or legacy player must enter via /start first.
                     status = await entry_state(session, "telegram", from_user.id)
                     if status.status != "ready":
+                        if isinstance(event, Message) and event.chat.type == "private":
+                            submitted = (event.text or "").strip()
+                            # /start and onb:create create a time-limited name
+                            # draft, NOT a User. Accept the verified sender's
+                            # name before a character exists; the real handler
+                            # validates it and requires explicit confirmation.
+                            # 43-character chat link codes are also legitimate
+                            # BEFORE a TG character exists (VK-first players).
+                            awaiting_name = bool(submitted and not submitted.startswith("/")
+                                                 and await waiting_for_registration_name(
+                                                     session, "telegram", from_user.id))
+                            manual_link = bool(re.fullmatch(r"[A-Za-z0-9_-]{43}", submitted))
+                            if awaiting_name or manual_link:
+                                data["current_user"] = None
+                                return await handler(event, data)
                         if isinstance(event, CallbackQuery):
                             await event.answer("Сначала открой /start в личке бота.", show_alert=True)
                         elif isinstance(event, Message):

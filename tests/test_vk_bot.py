@@ -287,14 +287,35 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         action = json.loads(staged["keyboard"])["buttons"][0][0]["action"]
         done = await self.action(action["label"], event_id=13,
                                  payload=json.loads(action["payload"]))
-        self.assertIn("Запрос сохранён", done["message"])
-        async with self.sessions() as db, db.begin():
-            self.assertEqual((await entry_state(db, "vk", 123)).status, "new")
-            await approve_link_from_source(db, "telegram", 234, 123,
-                                           json.loads(action["payload"])["ref"])
+        self.assertIn("Telegram и ВКонтакте связаны", done["message"])
+        self.assertIn("С возвращением", done["message"])
+        self.assertFalse(json.loads(done["keyboard"])["inline"])
         async with self.sessions() as db:
             vk = await entry_state(db, "vk", 123)
+            self.assertEqual(vk.status, "ready")
             self.assertEqual(vk.account_id, src.account_id)
+        menu = await self.action(vk_bot.VK_MENU, event_id=14)
+        self.assertIn("С возвращением", menu["message"])
+
+    async def test_target_confirm_finalizes_link_on_first_try_and_prevents_replay(self):
+        async with self.sessions() as db, db.begin():
+            source = await create_from_chat(db, "telegram", 234)
+            token, _ = await issue_link_from_chat(db, "telegram", 234)
+        preview = await self.action(token, event_id=410)
+        button = json.loads(preview["keyboard"])["buttons"][0][0]["action"]
+        payload = json.loads(button["payload"])
+        confirmed = await self.action(button["label"], event_id=411, payload=payload)
+        self.assertIn("С возвращением", confirmed["message"])
+        self.assertFalse(json.loads(confirmed["keyboard"])["inline"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).account_id,
+                             source.account_id)
+        # Reusing a stale UI button cannot mint a second account.
+        rejected = await self.action(button["label"], event_id=412, payload=payload)
+        self.assertIn("Действие не выполнено", rejected["message"])
+        async with self.sessions() as db:
+            self.assertEqual((await entry_state(db, "vk", 123)).account_id,
+                             source.account_id)
 
     async def test_vk_code_confirmation_does_not_replace_existing_character(self):
         async with self.sessions() as db, db.begin():
@@ -318,13 +339,11 @@ class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
         action = json.loads(pending["keyboard"])["buttons"][0][0]["action"]
         confirmation = await self.action(action["label"], event_id=56,
                                          payload=json.loads(action["payload"]))
-        self.assertIn("Запрос сохранён", confirmation["message"])
-        async with self.sessions() as db, db.begin():
-            await approve_link_from_source(db, "telegram", 441, 123,
-                                           json.loads(action["payload"])["ref"])
+        self.assertIn("Telegram и ВКонтакте связаны", confirmation["message"])
         async with self.sessions() as db:
-            self.assertEqual((await entry_state(db, "vk", 123)).account_id,
-                             source.account_id)
+            linked = await entry_state(db, "vk", 123)
+            self.assertEqual(linked.status, "ready")
+            self.assertEqual(linked.account_id, source.account_id)
 
     async def test_malformed_ref_does_not_link_or_create_hero(self):
         reply = await self.action("Начать", event_id=70, ref="bind_not-a-real-code")

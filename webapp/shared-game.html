@@ -35,13 +35,35 @@
 #account-details summary { cursor: pointer; font-size: 14px; font-weight: 700; color: #273653; }
 #account-details .account-body { padding-top: 10px; }
 #account-details .account-body > * { margin-top: 8px; }
+
+.top-header .profile-chip{display:flex;align-items:center;gap:7px;background:#fff;border-radius:18px;padding:8px 10px;min-width:0;flex:1;border:1px solid #e0e4ef;color:#273653;font-weight:700;cursor:pointer}
+.profile-chip #user-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profile-icon{background:#e9e5fa;border-radius:10px;padding:5px;flex:none}
+#game-toolbar{padding:8px 16px}
+#game-status:empty{display:none}
+#account-details{border-radius:18px;padding:12px 14px}
+#account-details summary{list-style:none;display:flex;align-items:center;justify-content:space-between}
+#account-details summary::-webkit-details-marker{display:none}
+#account-details summary::after{content:"⌄"}
+#account-details[open] summary::after{content:"⌃"}
+.platform-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #edf0f6;font-size:14px}
+.platform-logo{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#229ed9;color:white;flex:none}
+.platform-logo.vk{background:#0077ff}
+.platform-state{margin-left:auto;font-size:12px;color:#64748b}
+.platform-state.linked{color:#087f5b;font-weight:700}
+.account-hint{font-size:12px;color:#64748b;background:#f3f4f8;padding:10px;border-radius:12px}
+#game-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;white-space:normal;gap:2px;padding:6px;box-sizing:border-box}
+#game-nav .nav-btn{min-width:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:7px 0;font-size:11px;white-space:nowrap}
+#game-nav .nav-icon{font-size:21px;line-height:1.2}
+#game-nav .nav-label{font-size:clamp(9px,2.7vw,12px)}
+#main-content{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://unpkg.com/@vkontakte/vk-bridge@2.15.10/dist/browser.min.js"></script>
 <script src="platform-auth.js" defer></script><script src="shared-game.js" defer></script>
 </head><body>
 <div class="app-container" id="app-container" style="display:flex">
-<header class="top-header"><div class="user-meta"><span id="user-name">ПРЕСТОЛ</span><span id="empire-rank"></span></div>
+<header class="top-header"><button type="button" class="profile-chip" id="profile-toggle" aria-controls="account-details"><span class="profile-icon" aria-hidden="true">👤</span><span id="user-name">ПРЕСТОЛ</span></button>
 <div class="currency-group"><span class="currency-chip gold-chip">🪙 <span id="gold-val">—</span></span><span class="currency-chip diamond-chip">💎 <span id="diamond-val">—</span></span></div></header>
 <section id="auth-panel">
 <div class="entry-hero">
@@ -84,7 +106,7 @@
   <details id="account-details">
     <summary>👤 Мой аккаунт и привязка</summary>
     <div class="account-body">
-      <p id="connected-platforms" hidden role="status" aria-live="polite"></p>
+      <div id="connected-platforms" hidden role="status" aria-live="polite"><div class="platform-row"><span class="platform-logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3 3 10l6 3 3 7 9-17Zm-11 10 7-6-5 8-2-2Z"/></svg></span><strong>Telegram</strong><span class="platform-state" id="telegram-link-state"></span></div><div class="platform-row"><span class="platform-logo vk" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7h3c.4 4 2 6 4 7V7h3v4c2-.3 3.5-2.4 4-4h3c-.5 2.5-2 4.4-4 5.5 2 1 4 3 5 5.5h-3.5c-1-2-2.5-3.3-4.5-3.5V18h-1C6 18 3 13 3 7Z"/></svg></span><strong>ВКонтакте</strong><span class="platform-state" id="vk-link-state"></span></div><p class="account-hint">Единый персонаж и игровой прогресс</p></div>
       <button class="btn btn-secondary" id="create" hidden disabled>🔗 Привязать другую платформу</button>
       <output id="link-code" hidden style="overflow-wrap:anywhere;user-select:all;white-space:normal"></output>
       <a class="btn btn-gold" id="open-link" hidden rel="noopener noreferrer" target="_blank">📲 Подтвердить в Telegram</a>
@@ -93,5 +115,5 @@
   </details>
 </section>
 <main id="main-content" class="main-content" hidden></main>
-<nav class="bottom-nav" id="game-nav" hidden><button class="nav-btn active" data-tab="tab-base">🏰 Крепость</button><button class="nav-btn" data-tab="tab-army">⚔️ Казармы</button><button class="nav-btn" data-tab="tab-rewards">🎁 Награды</button><button class="nav-btn" data-tab="tab-raids">⚔️ Рейды</button><button class="nav-btn" data-tab="tab-market">🏪 Рынок</button></nav>
+<nav class="bottom-nav" id="game-nav" hidden><button class="nav-btn active" data-tab="tab-base"><span class="nav-icon" aria-hidden="true">🏰</span><span class="nav-label">Крепость</span></button><button class="nav-btn" data-tab="tab-army"><span class="nav-icon" aria-hidden="true">⚔️</span><span class="nav-label">Казармы</span></button><button class="nav-btn" data-tab="tab-rewards"><span class="nav-icon" aria-hidden="true">🎁</span><span class="nav-label">Награды</span></button><button class="nav-btn" data-tab="tab-raids"><span class="nav-icon" aria-hidden="true">⚔️</span><span class="nav-label">Рейды</span></button><button class="nav-btn" data-tab="tab-market"><span class="nav-icon" aria-hidden="true">🏪</span><span class="nav-label">Рынок</span></button></nav>
 </div></body></html>

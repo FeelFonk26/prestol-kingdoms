@@ -65,8 +65,9 @@ def keyboard(state: EntryState) -> InlineKeyboardMarkup:
 def welcome(state: EntryState) -> str:
     if state.status == "ready":
         return (f"👑 <b>С возвращением, {html.escape(state.name or 'воин')}!</b>\n\n"
-                "Главное меню находится под строкой ввода. Нажми «🎮 Играть», "
-                "затем «🎮 Открыть королевство» для безопасного входа.")
+                "Главное меню всегда находится под строкой ввода. "
+                "Для прямого входа в Mini App нажми «🎮 Играть» в системном меню Telegram. "
+                "Кнопка «🎮 Играть» в нижней клавиатуре покажет безопасный запуск.")
     if state.status == "legacy":
         return (f"👑 <b>Мы нашли твоего персонажа, {html.escape(state.name or 'воин')}!</b>\n\n"
                 "Продолжи игру, чтобы восстановить связь с аккаунтом, сохранив "

@@ -19,7 +19,7 @@ from services.chat_onboarding import (
     stage_link_from_chat, confirm_staged_link_from_chat, cancel_staged_link_from_chat,
     approve_link_from_source, owner_requests, reject_owner_request, profile_from_chat,
     begin_registration, waiting_for_registration_name, propose_registration,
-    pending_link_for_target,
+    pending_link_for_target, complete_staged_link_from_chat,
     confirm_registration, cancel_registration,
 )
 from services.platform_accounts import AccountConflict
@@ -265,12 +265,18 @@ async def handle_platform_message(http, message, uid, content):
             keyboard = _keyboard(_text_button(VK_CONFIRM, payload={"link_action":"confirm","ref":preview.request_ref}),
                                  _text_button(VK_CANCEL, color="negative", payload={"link_action":"cancel","ref":preview.request_ref}))
         elif normal in start:
-            async with AsyncSessionLocal() as db:
+            async with AsyncSessionLocal() as db, db.begin():
                 state = await entry_state(db, "vk", uid)
                 if state.status != "ready":
                     pending = await pending_link_for_target(db, "vk", uid)
                     if pending is not None:
-                        state = pending
+                        if pending.status == "awaiting_owner":
+                            # Recover pending confirmations made before the
+                            # one-step release; the VK user already consented.
+                            state = await complete_staged_link_from_chat(
+                                db, "vk", uid, pending.request_ref)
+                        else:
+                            state = pending
             body, keyboard = _menu(state)
         elif words == VK_CREATE:
             async with AsyncSessionLocal() as db, db.begin():
@@ -488,24 +494,13 @@ async def handle_platform_message(http, message, uid, content):
                 _text_button(VK_CANCEL, color="negative", payload={"link_action":"cancel","ref":preview.request_ref}),
             )
         elif words.startswith(VK_CONFIRM + " "):
+            # The verified VK user's confirmation FINISHES linking.
+            # A separate approval in the originating TG bot is unnecessary.
             async with AsyncSessionLocal() as db, db.begin():
-                state = await confirm_staged_link_from_chat(db, "vk", uid, words.split()[-1])
-                source = (await db.execute(select(PlatformIdentity).where(
-                    PlatformIdentity.account_id == state.account_id,
-                    PlatformIdentity.platform == "telegram"))).scalar_one()
-                source_id = source.external_id
-            try:
-                info = await vk_call(http, "users.get", user_ids=uid)
-                person = info[0] if isinstance(info, list) and info else {}
-                name = (str(person.get("first_name", "")) + " " + str(person.get("last_name", ""))).strip()
-                await notify_telegram_owner(http, source_id, uid, name, state.request_ref)
-            except Exception as exc:
-                # A failed Telegram notification must never silently pretend
-                # that both sides have approved. The owner can still approve
-                # through the bot's persistent "Requests" menu.
-                logger.warning("Telegram link approval notification failed: %s", type(exc).__name__)
+                state = await complete_staged_link_from_chat(
+                    db, "vk", uid, words.split()[-1])
             body, keyboard = _menu(state)
-            body = "✅ Запрос сохранён. Это только первый шаг!\n\n" + body
+            body = "✅ Telegram и ВКонтакте связаны! Один герой, общий прогресс.\n\n" + body
         elif words == "Запросы привязки":
             async with AsyncSessionLocal() as db:
                 requests = await owner_requests(db, "vk", uid)

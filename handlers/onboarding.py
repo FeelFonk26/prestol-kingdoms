@@ -37,7 +37,7 @@ from services.game_rankings import top_characters
 from database.crud.market_crud import get_active_listings
 from keyboards.platform_reply import (
     ready_reply_keyboard, TG_PLAY, TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET,
-    TG_DAILY, TG_RATING, TG_LINK, TG_REQUESTS, TG_MENU,
+    TG_DAILY, TG_RATING, TG_LINK, TG_REQUESTS, TG_MENU, TG_VIP, TG_HORNS,
 )
 
 router = Router(name="chat-onboarding")
@@ -48,7 +48,7 @@ DEEP_LINK_RE = re.compile(r"^bind_([A-Za-z0-9_-]{43})$")
 def keyboard(state: EntryState) -> InlineKeyboardMarkup:
     if state.status == "ready":
         return InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="👑 Продолжить игру",
+            [InlineKeyboardButton(text="🎮 Играть",
                                   web_app=WebAppInfo(url=settings.MINI_APP_URL))],
             [InlineKeyboardButton(text="👤 Профиль", callback_data="onb:profile"),
              InlineKeyboardButton(text="🔗 Привязать ВК", callback_data="onb:issue")],
@@ -65,7 +65,7 @@ def keyboard(state: EntryState) -> InlineKeyboardMarkup:
 def welcome(state: EntryState) -> str:
     if state.status == "ready":
         return (f"👑 <b>С возвращением, {html.escape(state.name or 'воин')}!</b>\n\n"
-                "Главное меню находится под строкой ввода. Нажми «👑 Играть», "
+                "Главное меню находится под строкой ввода. Нажми «🎮 Играть», "
                 "затем «🎮 Открыть королевство» для безопасного входа.")
     if state.status == "legacy":
         return (f"👑 <b>Мы нашли твоего персонажа, {html.escape(state.name or 'воин')}!</b>\n\n"
@@ -193,7 +193,7 @@ async def manual_link_code(message: Message):
 
 @router.message(F.text.in_({
     TG_PLAY, TG_PROFILE, TG_CASTLE, TG_ARMY, TG_MARKET, TG_DAILY, TG_RATING,
-    TG_LINK, TG_REQUESTS, TG_MENU,
+    TG_LINK, TG_REQUESTS, TG_MENU, TG_VIP, TG_HORNS,
 }))
 async def shared_menu_message(message: Message):
     """Real buttons under the input field, only in a linked private account."""
@@ -215,11 +215,11 @@ async def shared_menu_message(message: Message):
         # not carry the signed initData needed for a player's private wallet.
         # Send a normal InlineKeyboardButton.web_app; Telegram signs that launch.
         await message.answer(
-            "👑 <b>Твоё королевство готово!</b>\n\n"
-            "Нажми кнопку ниже, чтобы войти в игру.",
+            "🎮 <b>Открыть игру</b>\n\n"
+            "Кнопка ниже запускает игру с подтверждённым входом. Ещё можно нажать «🎮 Играть» рядом с полем ввода.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                 InlineKeyboardButton(
-                    text="🎮 Открыть королевство",
+                    text="🎮 Играть",
                     web_app=WebAppInfo(url=settings.MINI_APP_URL),
                 )
             ]]), parse_mode="HTML",
@@ -241,8 +241,8 @@ async def shared_menu_message(message: Message):
         url = f"https://vk.me/club{settings.VK_GROUP_ID}?ref=bind_{token}"
         await message.answer(
             "🔗 <b>Привязать ВКонтакте</b>\n\n"
-            "Открой сообщения сообщества, подтверди героя, затем "
-            "одобри запрос в Telegram.\n"
+            "Открой сообщения сообщества и подтверди героя один раз. "
+            "Привязка завершится сразу.\n"
             f"Если ссылка не передала код, пришли его вручную: <code>{html.escape(token)}</code>\n"
             "Код действует 5 минут.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
@@ -279,6 +279,31 @@ async def shared_menu_message(message: Message):
             reply_markup=ready_reply_keyboard(),
         )
         return
+    if text == TG_VIP:
+        await message.answer(
+            "👑 <b>Королевский VIP</b>\n\n"
+            "Удвоенная ежедневная награда и +50% к добыче шахты.\n"
+            "Покупка за игровые алмазы. Выбери срок:",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅ 2 дня · 100 💎", callback_data="onb:vip:2d")],
+                [InlineKeyboardButton(text="✅ 7 дней · 300 💎", callback_data="onb:vip:7d")],
+                [InlineKeyboardButton(text="✅ 28 дней · 1000 💎", callback_data="onb:vip:28d")],
+            ]),
+        )
+        return
+    if text == TG_HORNS:
+        await message.answer(
+            "📯 <b>Рога для набегов</b>\n\n"
+            "Восстановить один боевой рог за 3 игровых алмаза? "
+            "Если запас полный, алмазы не спишутся.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="✅ Восстановить 1 рог · 3 💎",
+                                     callback_data="onb:horn")
+            ]]),
+        )
+        return
     if text == TG_RATING:
         async with AsyncSessionLocal() as db:
             players = await top_characters(db, "gold", limit=10)
@@ -298,7 +323,7 @@ async def shared_menu_message(message: Message):
             for offer in offers
         ) if offers else "Пока нет предложений.")
         await message.answer("🏪 <b>Общий рынок TG и VK</b>\n\n" + lines +
-                             "\n\nДля покупки и продажи открой «👑 Играть».",
+                             "\n\nДля покупки и продажи открой «🎮 Играть».",
                              reply_markup=ready_reply_keyboard(), parse_mode="HTML")
         return
     async with AsyncSessionLocal() as db:
@@ -314,11 +339,11 @@ async def shared_menu_message(message: Message):
         content = (f"🏰 <b>Замок {html.escape(profile.name)}</b>\n\n"
                    f"Уровень крепости: {profile.castle_level}\n"
                    f"Казна: {profile.gold:,} 🪙\n"
-                   "Улучшения доступны через «👑 Играть».")
+                   "Улучшения доступны через «🎮 Играть».")
     else:
         content = (f"⚔️ <b>Армия {html.escape(profile.name)}</b>\n\n"
                    f"Всего войск: {profile.troops:,}\n"
-                   "Найм и сражения доступны через «👑 Играть».")
+                   "Найм и сражения доступны через «🎮 Играть».")
     await message.answer(content, reply_markup=ready_reply_keyboard(), parse_mode="HTML")
 
 
@@ -377,7 +402,26 @@ async def onboarding_callback(call: CallbackQuery):
     uid = call.from_user.id
     action = (call.data or "").removeprefix("onb:")
     try:
-        if action == "create":
+        if action.startswith("vip:") or action == "horn":
+            # Browsing the main menu is free. Only this verified explicit
+            # callback may purchase; stable ID prevents retry double-charges.
+            plan = action.split(":", 1)[1] if action.startswith("vip:") else None
+            if plan is not None and plan not in ("2d", "7d", "28d"):
+                raise ValueError("Invalid VIP plan")
+            async with AsyncSessionLocal() as db, db.begin():
+                ready = await entry_state(db, "telegram", uid)
+                if ready.status != "ready" or not ready.account_id:
+                    raise ValueError("Character required")
+                operation = "buy_vip" if plan is not None else "recharge_horn"
+                key = str(uuid5(NAMESPACE_URL,
+                    f"prestol:telegram:confirm:{uid}:{call.message.message_id}:{action}"))
+                args = {"plan_key": plan} if plan is not None else {}
+                result = await execute_action(db, ready.account_id,
+                    {"action": operation, "request_id": key, **args})
+            await _reply(call,
+                f"{html.escape(result['message'])}\n\n"
+                f"🪙 Золото: {result['gold']:,} | 💎 Алмазы: {result['diamonds']:,}")
+        elif action == "create":
             async with AsyncSessionLocal() as db, db.begin():
                 before = await entry_state(db, "telegram", uid)
                 if before.status in ("new", "incomplete"):
@@ -416,10 +460,7 @@ async def onboarding_callback(call: CallbackQuery):
                 f"🪙 Золото: {profile.gold:,}\n💎 Алмазы: {profile.diamonds:,}\n"
                 f"🏰 Крепость: уровень {profile.castle_level}\n⚔️ Войска: {profile.troops:,}\n\n"
                 f"🔗 Telegram {connected_tg} | ВКонтакте {connected_vk}",
-                InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🔗 Привязать ВК", callback_data="onb:issue")],
-                    [InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")],
-                ]))
+                None)
         elif action == "issue":
             async with AsyncSessionLocal() as db, db.begin():
                 token, target = await issue_link_from_chat(db, "telegram", uid)
@@ -434,7 +475,8 @@ async def onboarding_callback(call: CallbackQuery):
                 buttons.append([InlineKeyboardButton(
                     text="📲 Открыть сообщения ВКонтакте", url=vk_url
                 )])
-            buttons.append([InlineKeyboardButton(text="↩️ В меню", callback_data="onb:menu")])
+            # Navigation is in the persistent keyboard; only cross-platform
+            # links and explicit confirmations belong in the message.
             await _reply(
                 call, "🔗 <b>Привязка ВКонтакте</b>\n\n"
                 "Если кнопка откроет чат и ВК предложит «Начать», нажми её. "

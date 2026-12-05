@@ -80,8 +80,10 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["next_streak_day"], 1)
             self.assertEqual(result["gold"], 51000)
             self.assertEqual(result["diamonds"], 75)
-            player = await db.get(user.User, 123)
-            self.assertGreater(player.base.shield_until, datetime.utcnow() + timedelta(hours=11))
+            from sqlalchemy import select
+            from database.models.base import UserBase
+            shield = (await db.execute(select(UserBase.shield_until).where(UserBase.user_id == 123))).scalar_one()
+            self.assertGreater(shield, datetime.utcnow() + timedelta(hours=11))
 
     async def test_streak_resets_after_missed_day(self):
         from datetime import datetime, timedelta

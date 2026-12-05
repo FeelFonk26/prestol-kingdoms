@@ -210,6 +210,18 @@ window.PrestolAuth = (() => {
     registerConfirm,
     registerCancel: async (reference) => request('register/cancel', {...await registrationCredentials(), reference}),
     profile: () => request('profile', undefined, true, 'player'),
+    avatar: async () => {
+      if (!token) throw new Error('Необходимо войти в игру');
+      // The bearer token is sent only to our own API. Never expose the
+      // Telegram Bot API file URL (which contains a server secret).
+      const response = await fetch('/api/player/avatar', {
+        method:'GET', headers:{Authorization:'Bearer '+token},
+        credentials:'omit', cache:'no-store'
+      });
+      if (response.status === 204) return null;
+      if (!response.ok) throw new Error('Аватар пока недоступен');
+      return response.blob();
+    },
     market: () => request('market', undefined, true, 'player'),
     action: (action, args, request_id) => {
       if (!request_id) throw new Error('Необходим идентификатор операции');

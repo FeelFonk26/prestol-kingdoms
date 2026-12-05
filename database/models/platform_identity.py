@@ -1,6 +1,6 @@
 """Additive platform identity schema; existing gameplay keys remain unchanged."""
 from datetime import datetime
-from sqlalchemy import BigInteger, String, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import BigInteger, String, DateTime, ForeignKey, UniqueConstraint, Integer
 from sqlalchemy.orm import Mapped, mapped_column
 from core.database import Base
 
@@ -107,3 +107,10 @@ class FortuneWheelState(Base):
     __tablename__ = "fortune_wheel_state"
     account_id: Mapped[str] = mapped_column(ForeignKey("player_accounts.id", ondelete="CASCADE"), primary_key=True)
     last_free_spin_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class DailyStreakState(Base):
+    """Next reward day (1..7) for the linked TG/VK character."""
+    __tablename__ = "daily_streak_state"
+    account_id: Mapped[str] = mapped_column(ForeignKey("player_accounts.id", ondelete="CASCADE"), primary_key=True)
+    next_day: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

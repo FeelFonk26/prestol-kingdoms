@@ -4,7 +4,10 @@ import json
 import unittest
 from urllib.parse import urlencode
 
-from services.telegram_auth import verify_telegram_launch, DEFAULT_LAUNCH_MAX_AGE_SECONDS
+from services.telegram_auth import (
+    verify_telegram_launch, TelegramLaunchError,
+    DEFAULT_LAUNCH_MAX_AGE_SECONDS, DEFAULT_FUTURE_SKEW_SECONDS,
+)
 
 
 def launch(timestamp=1000, uid=123):
@@ -25,9 +28,37 @@ class TelegramAuthTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_telegram_launch(launch(), "test-token", now=1000 + DEFAULT_LAUNCH_MAX_AGE_SECONDS)
 
-    def test_future(self):
-        with self.assertRaises(ValueError):
-            verify_telegram_launch(launch(), "test-token", now=999)
+    def test_future_signed_launch_allows_small_server_clock_skew(self):
+        # Android may launch with a fresh Telegram timestamp slightly ahead of
+        # the API host. That is NOT a 24-hour-old signed credential.
+        for lead in (1, 30, 120, DEFAULT_FUTURE_SKEW_SECONDS):
+            with self.subTest(lead=lead):
+                uid, _, expiry = verify_telegram_launch(
+                    launch(timestamp=1000), "test-token", now=1000 - lead
+                )
+                self.assertEqual(uid, 123)
+                self.assertEqual(expiry, 1000 + DEFAULT_LAUNCH_MAX_AGE_SECONDS)
+
+    def test_future_signed_launch_beyond_grace_is_clock_skew_not_expiry(self):
+        with self.assertRaises(TelegramLaunchError) as caught:
+            verify_telegram_launch(
+                launch(timestamp=1000), "test-token",
+                now=1000 - DEFAULT_FUTURE_SKEW_SECONDS - 1,
+            )
+        self.assertEqual(caught.exception.code, "telegram_clock_skew")
+
+    def test_small_future_skew_does_not_bypass_hmac_validation(self):
+        with self.assertRaises(TelegramLaunchError) as caught:
+            verify_telegram_launch(launch(timestamp=1000), "wrong", now=999)
+        self.assertEqual(caught.exception.code, "telegram_signature_invalid")
+
+    def test_future_skew_does_not_extend_expired_launch(self):
+        with self.assertRaises(TelegramLaunchError) as caught:
+            verify_telegram_launch(
+                launch(timestamp=1000), "test-token",
+                now=1000 + DEFAULT_LAUNCH_MAX_AGE_SECONDS,
+            )
+        self.assertEqual(caught.exception.code, "telegram_launch_expired")
 
     def test_wrong_secret(self):
         with self.assertRaises(ValueError):

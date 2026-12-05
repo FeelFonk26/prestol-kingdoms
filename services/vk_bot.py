@@ -463,21 +463,28 @@ async def handle_platform_message(http, message, uid, content):
             )
         elif words in (VK_LINK_TG, "🔗 Привязать Telegram"):
             async with AsyncSessionLocal() as db, db.begin():
-                token, target = await issue_link_from_chat(db, "vk", uid)
-            if target != "telegram":
-                raise ValueError("Unexpected target")
-            url = f"https://t.me/{settings.BOT_USERNAME}?start=bind_{token}"
-            body = (
-                "🔗 Привязка Telegram\n\n"
-                "Нажми кнопку ниже и подтверди вход в Telegram-боте.\n"
-                "Тот же персонаж и весь прогресс останутся общими.\n"
-                "Ссылка одноразовая и действует 5 минут. Не передавай её другим.\n\n"
-                f"Если ссылка не открывается, отправь код в Telegram: {token}"
-            )
-            keyboard = _keyboard(
-                _url_button("📲 Подключить Telegram", url),
-                _text_button(VK_MENU, color="secondary"),
-            )
+                profile = await profile_from_chat(db, "vk", uid)
+                if profile.telegram_connected:
+                    token = None
+                else:
+                    token, target = await issue_link_from_chat(db, "vk", uid)
+                    if target != "telegram":
+                        raise ValueError("Unexpected target")
+            if token is None:
+                body = "✅ Telegram и ВКонтакте уже связаны. Прогресс общий."
+                keyboard = _menu(EntryState("ready", profile.name))[1]
+            else:
+                url = f"https://t.me/{settings.BOT_USERNAME}?start=bind_{token}"
+                body = (
+                    "🔗 Привязка Telegram\n\n"
+                    "Нажми кнопку ниже и подтверди вход в Telegram-боте.\n"
+                    "Тот же персонаж и весь прогресс останутся общими.\n"
+                    "Ссылка одноразовая и действует 5 минут. Не передавай её другим.\n\n"
+                    f"Если ссылка не открывается, отправь код в Telegram: {token}"
+                )
+                keyboard = _keyboard(
+                    _url_button("📲 Подключить Telegram", url),
+                )
         elif VK_CODE.fullmatch(words):
             async with AsyncSessionLocal() as db, db.begin():
                 preview = await stage_link_from_chat(db, words, "vk", uid)

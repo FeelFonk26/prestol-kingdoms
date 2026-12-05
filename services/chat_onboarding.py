@@ -390,6 +390,41 @@ async def cancel_staged_link_from_chat(
     await db.flush()
 
 
+async def pending_link_for_target(
+    db: AsyncSession, platform: str, sender_id: int
+) -> EntryState | None:
+    """Read-only linking progress for a recipient that has no character yet.
+
+    A target's confirmation is not an account link: the originating hero
+    must approve the request as a second independent, verified identity.
+    Show the pending state instead of misleading the player with "create hero".
+    Expired/cancelled challenges are never displayed as valid.
+    """
+    validate_identity(platform, sender_id)
+    identity = await db.get(PlatformIdentity, (platform, sender_id))
+    if identity is not None:
+        return None
+    pending = await db.get(ChatLinkPending, (platform, sender_id))
+    if not pending or pending.expires_at <= now_utc():
+        return None
+    challenge = await db.get(LinkChallenge, pending.token_hash)
+    if not challenge or challenge.expires_at <= now_utc() or challenge.consumed_at is not None:
+        return None
+    if challenge.target_platform != platform:
+        return None
+    account = await db.get(PlayerAccount, challenge.account_id)
+    if not account or account.legacy_telegram_id is None:
+        return None
+    player = await get_user(db, account.legacy_telegram_id)
+    if player is None:
+        return None
+    marker = await db.get(ChatLinkPending, ("ok_" + platform, sender_id))
+    owner_awaited = bool(marker and marker.token_hash == pending.token_hash
+                         and marker.expires_at > now_utc())
+    return EntryState("awaiting_owner" if owner_awaited else "awaiting_target",
+                      player.full_name, account.id, pending.token_hash[:24])
+
+
 async def owner_requests(db: AsyncSession, platform: str, sender_id: int):
     validate_identity(platform, sender_id)
     source = await db.get(PlatformIdentity, (platform, sender_id))

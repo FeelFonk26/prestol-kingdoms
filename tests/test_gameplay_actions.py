@@ -65,6 +65,31 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(another["gold"], 1500)
             self.assertEqual(another["diamonds"], diamonds)
 
+    async def test_second_day_after_24_hours_awards_once_and_advances_streak(self):
+        from datetime import datetime, timedelta
+        first_request = {"request_id": str(uuid4()), "action": "claim_daily"}
+        async with self.sessions() as db, db.begin():
+            first = await execute_action(db, self.account, first_request)
+            self.assertTrue(first["ok"])
+            self.assertEqual((first["streak_day"], first["next_streak_day"]), (1, 2))
+            self.assertEqual((first["gold"], first["diamonds"]), (1500, 25))
+        async with self.sessions() as db, db.begin():
+            player = await db.get(user.User, 123)
+            player.daily_claimed_at = datetime.utcnow() - timedelta(hours=25)
+        day_two_request = {"request_id": str(uuid4()), "action": "claim_daily"}
+        async with self.sessions() as db, db.begin():
+            second = await execute_action(db, self.account, day_two_request)
+            self.assertTrue(second["ok"])
+            self.assertEqual((second["streak_day"], second["next_streak_day"]), (2, 3))
+            self.assertEqual((second["gold"], second["diamonds"]), (2500, 27))
+        async with self.sessions() as db, db.begin():
+            self.assertEqual(await execute_action(db, self.account, day_two_request), second)
+            denied = await execute_action(db, self.account,
+                {"request_id": str(uuid4()), "action": "claim_daily"})
+            self.assertFalse(denied["ok"])
+            self.assertEqual((denied["gold"], denied["diamonds"]), (2500, 27))
+            self.assertEqual(denied["next_streak_day"], 3)
+
     async def test_seventh_day_streak_awards_royal_shield_and_resets(self):
         from datetime import datetime, timedelta
         from database.models.platform_identity import DailyStreakState

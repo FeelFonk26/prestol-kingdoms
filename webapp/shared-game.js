@@ -299,6 +299,79 @@ function renderArmy() {
 }
 
 
+
+const wheelPrizes = [
+  ['1 000 🪙','#1e293b'],['10 💎','#0369a1'],['50 ⚔️','#b45309'],['10 🏹','#1e293b'],
+  ['5 000 🪙','#d97706'],['2 🛡️','#0284c7'],['25 💎','#1e293b'],['Щит 12 ч','#059669']
+];
+let wheelRotation = 0;
+let wheelAnimating = false;
+function drawFortuneWheel() {
+  const canvas = el('wheel-canvas');
+  const ctx = canvas?.getContext?.('2d');
+  if (!ctx) return;
+  const c=300, radius=286, arc=Math.PI/4;
+  ctx.clearRect(0,0,600,600);
+  wheelPrizes.forEach(([label,bg],i)=>{
+    const start=-Math.PI/2-arc/2+i*arc;
+    ctx.beginPath();ctx.moveTo(c,c);ctx.arc(c,c,radius,start,start+arc);ctx.closePath();
+    ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle='#fbbf24';ctx.lineWidth=3;ctx.stroke();
+    ctx.save();ctx.translate(c,c);ctx.rotate(start+arc/2);
+    ctx.fillStyle='#fff';ctx.font='bold 24px sans-serif';ctx.textAlign='center';
+    ctx.fillText(label,185,8);ctx.restore();
+  });
+  ctx.beginPath();ctx.arc(c,c,radius,0,2*Math.PI);ctx.strokeStyle='#e8a727';ctx.lineWidth=15;ctx.stroke();
+  ctx.beginPath();ctx.arc(c,c,35,0,2*Math.PI);ctx.fillStyle='#ffcf4b';ctx.fill();
+}
+function renderWheel() {
+  if(!state)return;
+  const last=state.user.wheelLastFreeSpinAt;
+  const available=!last||Date.now()-last>=86400000;
+  const status=el('quick-wheel-status');
+  if(status)status.textContent=available?'Бесплатный шанс':'За 5 алмазов';
+  if(el('wheel-free'))el('wheel-free').disabled=!available||busy||wheelAnimating;
+  if(el('wheel-paid'))el('wheel-paid').disabled=state.user.diamonds<5||busy||wheelAnimating;
+}
+async function spinFortuneWheel(paid) {
+  if(busy||refreshing||needsRefresh||wheelAnimating||!state)return;
+  if(pending&&pending.key!==JSON.stringify(['spin_wheel',{paid}])){notice('Сначала повтори предыдущую операцию.');return;}
+  busy=true;wheelAnimating=true;
+  pending||={key:JSON.stringify(['spin_wheel',{paid}]),id:crypto.randomUUID()};
+  renderWheel();
+  const resultLabel=el('wheel-result');
+  if(resultLabel)resultLabel.textContent='Сервер выбирает приз…';
+  try{
+    const result=await PrestolAuth.action('spin_wheel',{paid},pending.id);
+    pending=null;
+    if(!result.ok){
+      if(resultLabel)resultLabel.textContent=result.message;
+      notice(result.message);
+      await refresh();
+      return;
+    }
+    if(!Number.isInteger(result.prize_index)||result.prize_index<0||result.prize_index>=8)
+      throw new Error('Сервер вернул некорректный приз. Проверь баланс.');
+    needsRefresh=true;
+    const canvas=el('wheel-canvas');
+    const current=((wheelRotation%360)+360)%360;
+    const target=(360-result.prize_index*45)%360;
+    const offset=(target-current+360)%360;
+    wheelRotation+=360*6+offset;
+    if(canvas)canvas.style.transform='rotate('+wheelRotation+'deg)';
+    if(resultLabel)resultLabel.textContent='🎡 Колесо вращается…';
+    await new Promise(resolve=>setTimeout(resolve,4300));
+    if(resultLabel)resultLabel.textContent='🏆 '+result.message;
+    celebrate();
+    await refresh();
+    needsRefresh=false;
+  }catch(error){
+    if(error.status>=400&&error.status<500&&error.status!==408&&error.status!==429)pending=null;
+    if(resultLabel)resultLabel.textContent='Не удалось подтвердить вращение: '+error.message;
+    notice('Проверь результат перед повторной попыткой: '+error.message);
+    if(needsRefresh){try{await refresh();needsRefresh=false;}catch(_error){}}
+  }finally{busy=false;wheelAnimating=false;renderWheel();}
+}
+
 function renderRewards() {
   if (!state) return;
   const daily = el('daily-status');
@@ -317,6 +390,7 @@ function renderRewards() {
   const quickStatus = el('quick-daily-status');
   if (quickStatus) quickStatus.textContent = ready ? 'Забрать награду' : 'Уже получено';
   if (button) button.disabled = !ready || busy; // Keep same-action retry possible after network ambiguity
+  renderWheel();
   const vip = el('vip-status');
   if (vip) {
     const end = state.user.vipExpiresAt;
@@ -499,6 +573,7 @@ async function refresh() {
   const p = await PrestolAuth.profile();
   state = {connectedAccounts:p.connected_accounts || {}, user:{name:p.name,gold:p.gold,diamonds:p.diamonds,is_vip:p.is_vip,
       dailyClaimedAt:p.daily_claimed_at?Date.parse(p.daily_claimed_at):null,
+      wheelLastFreeSpinAt:p.wheel_last_free_spin_at?Date.parse(p.wheel_last_free_spin_at):null,
       raidHorns: Number.isInteger(p.raid_horns) ? p.raid_horns : 0,
       vipExpiresAt:p.membership_expires_at?Date.parse(p.membership_expires_at):null},
     base:{...p.base,turret_level:p.base.defense_turret_level,shield_until:Date.parse(p.shield_until)||null,last_collected:Date.parse(p.last_collected_at)||null},
@@ -618,6 +693,13 @@ async function checkAccess(){
   }
 }
 document.addEventListener('DOMContentLoaded',()=>{
+  drawFortuneWheel();
+  const wheelButton=el('quick-wheel');
+  if(wheelButton)wheelButton.onclick=()=>{el('wheel-overlay').hidden=false;renderWheel();};
+  const wheelClose=el('wheel-close');
+  if(wheelClose)wheelClose.onclick=()=>{if(!wheelAnimating)el('wheel-overlay').hidden=true;};
+  if(el('wheel-free'))el('wheel-free').onclick=()=>spinFortuneWheel(false);
+  if(el('wheel-paid'))el('wheel-paid').onclick=()=>spinFortuneWheel(true);
   const quickDaily = el('quick-daily');
   if (quickDaily) quickDaily.onclick = () => act('claim_daily');
   const quickGuide = el('quick-guide');

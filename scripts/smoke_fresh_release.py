@@ -34,14 +34,15 @@ STATIC_ROUTES = (
 # A 200 response can still be a stale pre-market integration page.
 # Insist on concrete release markers, not just "some HTML/JS was returned".
 REQUIRED_RELEASE_MARKERS = {
-    "/pilot/game": (b'data-tab="tab-market"', b'data-tab="tab-raids"', b'id="wheel-overlay"', b'id="streak-overlay"'),
-    "/pilot/shared-game.js": (b'function refreshMarket(', b'market_buy', b'spinFortuneWheel(', b'renderStreak('),
-    "/pilot/platform-auth.js": (b'market: () => request(',),
+    "/pilot/game": (b'data-tab="tab-market"', b'data-tab="tab-raids"', b'id="wheel-overlay"', b'id="streak-overlay"', b'id="guide-overlay"', b'id="user-avatar-img"', b'>FREE</span>'),
+    "/pilot/shared-game.js": (b'function refreshMarket(', b'market_buy', b'spinFortuneWheel(', b'renderStreak(', b'loadProfileAvatar(', b"showDialog('guide-overlay'"),
+    "/pilot/platform-auth.js": (b'market: () => request(', b'avatar: async'),
     "/pilot/components/market-ru.html": (b'id="btn-market-sell"',),
 }
 RESTRICTED_ROUTES = (
     "/api/auth/me",
     "/api/player/profile",
+    "/api/player/avatar",
     "/api/player/market",
     "/api/player/leaderboard",
 )

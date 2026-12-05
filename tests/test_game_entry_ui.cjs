@@ -95,9 +95,14 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   assert.equal(loaded.get('game-toolbar').hidden, false);
   assert.equal(loaded.get('main-content').hidden, false);
   assert.equal(loaded.get('game-nav').hidden, false);
-  assert.match(loaded.get('game-status').textContent, /Королевство загружено/);
-  assert.match(loaded.get('connected-platforms').textContent, /Telegram ✅/);
-  assert.match(loaded.get('connected-platforms').textContent, /ВКонтакте ✅/);
+  assert.equal(loaded.get('game-status').textContent, '', 'Successful entry must not leave a persistent notice');
+  assert.equal(loaded.get('connected-platforms').hidden, false);
+  assert.equal(loaded.get('telegram-link-state').textContent, '✓ Привязан');
+  assert.equal(loaded.get('vk-link-state').textContent, '✓ Привязан');
+  loaded.get('profile-toggle').click();
+  assert.equal(loaded.get('account-details').open, true);
+  loaded.get('profile-toggle').click();
+  assert.equal(loaded.get('account-details').open, false);
   assert.equal(loaded.get('create').hidden, true, 'No duplicate linking action');
 
   const anonymous = gameFixture({recognized:false});

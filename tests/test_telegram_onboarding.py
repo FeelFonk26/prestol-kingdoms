@@ -97,6 +97,86 @@ class TelegramOnboardingTests(unittest.IsolatedAsyncioTestCase):
             sessions.assert_called_once()
 
 
+class TelegramRegistrationMiddlewareRegressionTests(unittest.IsolatedAsyncioTestCase):
+    """Reproduces real /start -> create -> name after a clean-world reset."""
+
+    async def asyncSetUp(self):
+        from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+        from core.database import Base
+        from database.models import user, base, army, market, battle, group, platform_identity
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False, autoflush=False)
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def test_unregistered_name_reaches_handler_only_with_open_draft(self):
+        from services.chat_onboarding import begin_registration, confirm_registration, entry_state
+        from handlers.onboarding import receive_registration_name
+        from sqlalchemy import select
+        from database.models.user import User
+        from middlewares.auth_check import AuthAndDatabaseMiddleware
+        event = message("FeelFonk")
+        gate = AuthAndDatabaseMiddleware()
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(auth_check, "AsyncSessionLocal", self.sessions), \
+             patch("handlers.onboarding.AsyncSessionLocal", self.sessions), \
+             patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+            forwarded = AsyncMock(return_value="forwarded")
+            # Before /start/create: no new user and no text accepted.
+            result = await gate(forwarded, event, {})
+            self.assertIsNone(result)
+            forwarded.assert_not_awaited()
+            self.assertIn("Для начала", answer.await_args.args[0])
+            answer.reset_mock()
+
+            # Simulate the exact draft started by the "Создать персонажа" button.
+            async with self.sessions() as db, db.begin():
+                draft_ref = await begin_registration(db, "telegram", 123)
+            self.assertEqual(len(draft_ref), 24)
+            async def deliver(message_event, data):
+                self.assertIsNone(data["current_user"])
+                await receive_registration_name(message_event)
+                return "name accepted"
+            result = await gate(deliver, event, {})
+            self.assertEqual(result, "name accepted")
+            self.assertIn("FeelFonk", answer.await_args.args[0])
+            buttons = answer.await_args.kwargs["reply_markup"].inline_keyboard
+            confirmation = buttons[0][0].callback_data.split(":")[-1]
+            self.assertEqual(len(confirmation), 24)
+            async with self.sessions() as db:
+                self.assertEqual((await entry_state(db,"telegram",123)).status,"new")
+                self.assertIsNone(await db.get(User,123))
+            async with self.sessions() as db, db.begin():
+                done = await confirm_registration(db,"telegram",123,confirmation)
+            self.assertEqual((done.status, done.name), ("ready","FeelFonk"))
+
+    async def test_vkontakte_first_link_code_not_blocked_by_telegram_gate(self):
+        from middlewares.auth_check import AuthAndDatabaseMiddleware
+        code = "A" * 43
+        forwarded = AsyncMock(return_value="link handler")
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(auth_check, "AsyncSessionLocal", self.sessions):
+            data = {}
+            result = await AuthAndDatabaseMiddleware()(forwarded, message(code), data)
+            self.assertEqual(result, "link handler")
+            self.assertIsNone(data["current_user"])
+            forwarded.assert_awaited_once()
+
+    async def test_unregistered_gameplay_action_is_still_blocked(self):
+        from middlewares.auth_check import AuthAndDatabaseMiddleware
+        forwarded = AsyncMock(return_value="unexpected")
+        with patch.object(settings, "ENABLE_PLATFORM_AUTH", True), \
+             patch.object(auth_check, "AsyncSessionLocal", self.sessions), \
+             patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+            result = await AuthAndDatabaseMiddleware()(forwarded, message("/daily"), {})
+            self.assertIsNone(result)
+            forwarded.assert_not_awaited()
+            answer.assert_awaited_once()
+
+
 class SourceApprovalNotificationTests(unittest.IsolatedAsyncioTestCase):
     async def test_telegram_target_notifies_vk_owner_with_verified_buttons(self):
         session = MagicMock()

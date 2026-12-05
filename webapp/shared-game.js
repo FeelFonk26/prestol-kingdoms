@@ -61,17 +61,17 @@ function renderUserProfile() {
 
   // Live Currency Chips
   const goldVal = document.getElementById('gold-val');
-  if (goldVal) goldVal.innerText = (state.user.gold || 0).toLocaleString();
+  if (goldVal) goldVal.innerText = (state.user.gold || 0).toLocaleString('ru-RU');
 
   const diamondVal = document.getElementById('diamond-val');
-  if (diamondVal) diamondVal.innerText = (state.user.diamonds || 0).toLocaleString();
+  if (diamondVal) diamondVal.innerText = (state.user.diamonds || 0).toLocaleString('ru-RU');
 }
 
 // 9. RENDER CITADEL & FORTRESS (EXACT ELEMENT IDS)
 function renderCitadel() {
   const hqPill = document.getElementById('hq-level-pill');
   if (hqPill) {
-    hqPill.innerHTML = `<img src="assets/hq_palace.png" class="clay-badge-mini" alt="HQ" /> ЦИТАДЕЛЬ • УР. ${state.base.hq_level}`;
+    hqPill.innerHTML = `<img src="assets/hq_palace.png" class="clay-badge-mini" alt="Цитадель" /> ЦИТАДЕЛЬ • УР. ${state.base.hq_level}`;
   }
 
   state.base.shield_active = Boolean(state.base.shield_until && state.base.shield_until > Date.now());
@@ -94,7 +94,7 @@ function renderCitadel() {
   const shieldPill = document.getElementById('shield-status-pill');
   if (shieldPill) {
     if (state.base.shield_active) {
-      shieldPill.innerHTML = `<img src="assets/shield.png" class="clay-badge-mini" alt="Shield" /> ЩИТ АКТИВЕН (${shieldRemStr || 'действует'})`;
+      shieldPill.innerHTML = `<img src="assets/shield.png" class="clay-badge-mini" alt="Щит" /> ЩИТ АКТИВЕН (${shieldRemStr || 'действует'})`;
       shieldPill.className = 'shield-status-pill shielded';
     } else {
       shieldPill.innerHTML = `<span class="exposed-beacon"></span> БЕЗ ЗАЩИТЫ`;
@@ -106,7 +106,7 @@ function renderCitadel() {
   const wallHpStats = document.getElementById('wall-hp-stats');
   const wallPct = Math.min(100, Math.max(0, Math.round(((state.base.wall_hp || 0) / (state.base.max_wall_hp || 500)) * 100)));
   if (wallHpStats) {
-    wallHpStats.innerText = `${(state.base.wall_hp || 0).toLocaleString()} / ${(state.base.max_wall_hp || 500).toLocaleString()} HP (${wallPct}%)`;
+    wallHpStats.innerText = `${(state.base.wall_hp || 0).toLocaleString('ru-RU')} / ${(state.base.max_wall_hp || 500).toLocaleString('ru-RU')} (${wallPct}%)`;
   }
 
   const wallThumb = document.getElementById('wall-hp-thumb');
@@ -130,21 +130,21 @@ function renderCitadel() {
 
   // Mine Upgrade Cost
   const costMineUp = document.getElementById('cost-mine-up');
-  if (costMineUp) costMineUp.innerText = (state.base.collector_level * 1000).toLocaleString();
+  if (costMineUp) costMineUp.innerText = (state.base.collector_level * 1000).toLocaleString('ru-RU');
 
   // Headquarters (HQ) Card
   const cardHqLvl = document.getElementById('card-hq-lvl');
   if (cardHqLvl) cardHqLvl.innerText = state.base.hq_level;
 
   const costHqUp = document.getElementById('cost-hq-up');
-  if (costHqUp) costHqUp.innerText = (state.base.hq_level * 1500).toLocaleString();
+  if (costHqUp) costHqUp.innerText = (state.base.hq_level * 1500).toLocaleString('ru-RU');
 
   // Wall Card
   const cardWallLvl = document.getElementById('card-wall-lvl');
   if (cardWallLvl) cardWallLvl.innerText = state.base.wall_level;
 
   const costWallUp = document.getElementById('cost-wall-up');
-  if (costWallUp) costWallUp.innerText = (state.base.wall_level * 1000).toLocaleString();
+  if (costWallUp) costWallUp.innerText = (state.base.wall_level * 1000).toLocaleString('ru-RU');
 
   // Wall Repair Status
   const repairLabel = document.getElementById('repair-btn-label');
@@ -164,7 +164,7 @@ function renderCitadel() {
     const repairCost = Math.floor(missingHp * 0.5);
     if (repairLabel) repairLabel.innerText = 'Починить';
     if (repairTag) repairTag.style.display = 'inline-flex';
-    if (costRepair) costRepair.innerText = repairCost.toLocaleString();
+    if (costRepair) costRepair.innerText = repairCost.toLocaleString('ru-RU');
     if (btnRepair) {
       btnRepair.style.borderColor = 'rgba(251, 191, 36, 0.3)';
       btnRepair.style.color = '#fbbf24';
@@ -179,16 +179,16 @@ function renderCitadel() {
   if (statTurretPwr) statTurretPwr.innerText = state.base.defense_power;
 
   const costTurretUp = document.getElementById('cost-turret-up');
-  if (costTurretUp) costTurretUp.innerText = (state.base.turret_level * 1200).toLocaleString();
+  if (costTurretUp) costTurretUp.innerText = (state.base.turret_level * 1200).toLocaleString('ru-RU');
 
   // Divine Shield Button
   const btnShield = document.getElementById('btn-activate-shield');
   if (btnShield) {
     if (state.base.shield_active) {
-      btnShield.innerHTML = `<img src="assets/shield.png" class="clay-diamond-micro" alt="Shield" /> Щит активен (${shieldRemStr || 'действует'})`;
+      btnShield.innerHTML = `<img src="assets/shield.png" class="clay-diamond-micro" alt="Щит" /> Щит активен (${shieldRemStr || 'действует'})`;
       btnShield.disabled = true;
     } else {
-      btnShield.innerHTML = '10 <img src="assets/diamond.png" class="clay-diamond-micro" alt="Diamond" /> Активировать щит';
+      btnShield.innerHTML = '10 <img src="assets/diamond.png" class="clay-diamond-micro" alt="Алмаз" /> Активировать щит';
       btnShield.disabled = false;
     }
   }
@@ -214,10 +214,10 @@ function renderCitadel() {
       if (threatIcon) threatIcon.innerText = '⚠️';
       if (threatLabel) threatLabel.innerText = 'УГРОЗА: КРЕПОСТЬ БЕЗ ЗАЩИТЫ';
       if (threatDesc) {
-        threatDesc.innerHTML = `Враги могут забрать до <strong id="threat-at-risk">${atRisk.toLocaleString()} 🪙</strong>. Как минимум 30% золота останется у тебя. Активируй щит (10 💎) или укрепи стены!`;
+        threatDesc.innerHTML = `Враги могут забрать до <strong id="threat-at-risk">${atRisk.toLocaleString('ru-RU')} 🪙</strong>. Как минимум 30% золота останется у тебя. Активируй щит (10 💎) или укрепи стены!`;
       }
       if (threatAtRisk) {
-        threatAtRisk.innerText = `${atRisk.toLocaleString()} 🪙`;
+        threatAtRisk.innerText = `${atRisk.toLocaleString('ru-RU')} 🪙`;
       }
     }
   }
@@ -229,10 +229,10 @@ function renderArmy() {
   const totalPower = ((state.army.infantry || 0) * 5) + ((state.army.archers || 0) * 12) + ((state.army.siege || 0) * 50);
 
   const totalTroopsEl = document.getElementById('total-troops-num');
-  if (totalTroopsEl) totalTroopsEl.innerText = totalTroops.toLocaleString();
+  if (totalTroopsEl) totalTroopsEl.innerText = totalTroops.toLocaleString('ru-RU');
 
   const totalPowerEl = document.getElementById('total-power-num');
-  if (totalPowerEl) totalPowerEl.innerText = totalPower.toLocaleString();
+  if (totalPowerEl) totalPowerEl.innerText = totalPower.toLocaleString('ru-RU');
 
   const barracksLvlEl = document.getElementById('barracks-lvl-num');
   if (barracksLvlEl) barracksLvlEl.innerText = `Ур. ${state.army.barracks_level}`;
@@ -240,7 +240,7 @@ function renderArmy() {
   const maxCap = state.army.barracks_level * 150;
   const capPct = Math.min(100, Math.max(0, Math.round((totalTroops / maxCap) * 100)));
   const capacityMeter = document.getElementById('capacity-meter');
-  if (capacityMeter) capacityMeter.innerText = `${totalTroops.toLocaleString()} / ${maxCap.toLocaleString()} (${capPct}%)`;
+  if (capacityMeter) capacityMeter.innerText = `${totalTroops.toLocaleString('ru-RU')} / ${maxCap.toLocaleString('ru-RU')} (${capPct}%)`;
 
   const capThumb = document.getElementById('capacity-bar-thumb');
   if (capThumb) {
@@ -251,19 +251,19 @@ function renderArmy() {
   }
 
   const ownedInf = document.getElementById('owned-infantry');
-  if (ownedInf) ownedInf.innerText = (state.army.infantry || 0).toLocaleString();
+  if (ownedInf) ownedInf.innerText = (state.army.infantry || 0).toLocaleString('ru-RU');
 
   const ownedArch = document.getElementById('owned-archers');
-  if (ownedArch) ownedArch.innerText = (state.army.archers || 0).toLocaleString();
+  if (ownedArch) ownedArch.innerText = (state.army.archers || 0).toLocaleString('ru-RU');
 
   const ownedSiege = document.getElementById('owned-siege');
-  if (ownedSiege) ownedSiege.innerText = (state.army.siege || 0).toLocaleString();
+  if (ownedSiege) ownedSiege.innerText = (state.army.siege || 0).toLocaleString('ru-RU');
 
   const nextCap = document.getElementById('next-barracks-limit');
-  if (nextCap) nextCap.innerText = ((state.army.barracks_level + 1) * 150).toLocaleString();
+  if (nextCap) nextCap.innerText = ((state.army.barracks_level + 1) * 150).toLocaleString('ru-RU');
 
   const costBarracks = document.getElementById('cost-barracks-up');
-  if (costBarracks) costBarracks.innerText = (state.army.barracks_level * 2000).toLocaleString();
+  if (costBarracks) costBarracks.innerText = (state.army.barracks_level * 2000).toLocaleString('ru-RU');
 }
 
 
@@ -305,12 +305,14 @@ function renderInventory(items) {
   empty.hidden = items.length > 0;
   for (const item of items) {
     const row = document.createElement('li');
-    row.textContent = (names.get(item.type) || item.type) + ' · доступно: ' + item.available;
+    row.textContent = (names.get(item.type) || 'Игровой предмет') + ' · доступно: ' + item.available;
     if (item.reserved) row.textContent += ' · на рынке: ' + item.reserved;
     list.append(row);
   }
 }
 
+const localizedItems = {SHIELD:'🛡️ Защита крепости на 12 часов',TROOP_CRATE:'📦 Сундук с войсками (100–250 воинов)',WALL_REPAIR:'🧱 Укрепление стены (+500 прочности)',RESOURCE_PACK:'💰 Сундук сокровищ (+25 000 золота)'};
+const itemLabel = type => localizedItems[type] || 'Игровой предмет';
 let marketRefreshing = false;
 function renderMarket(market) {
   const listings = el('market-listings');
@@ -323,7 +325,7 @@ function renderMarket(market) {
   for (const [type, name] of Object.entries(itemTypes)) {
     const option = document.createElement('option');
     option.value = type;
-    option.textContent = name;
+    option.textContent = itemLabel(type);
     selector.append(option);
   }
   if (Object.hasOwn(itemTypes, oldSelection)) selector.value = oldSelection;
@@ -338,7 +340,7 @@ function renderMarket(market) {
   }
   for (const item of market.inventory) {
     const entry = document.createElement('li');
-    entry.textContent = (itemTypes[item.type] || item.type) +
+    entry.textContent = itemLabel(item.type) +
       ' · свободно: ' + item.available + ' · на продаже: ' + item.reserved;
     inventory.append(entry);
   }
@@ -357,7 +359,7 @@ function renderMarket(market) {
     row.style.padding = '12px';
     const info = document.createElement('p');
     const price = Number(item.price).toLocaleString('ru-RU');
-    info.textContent = (itemTypes[item.type] || item.name || item.type) +
+    info.textContent = itemLabel(item.type) +
       ' · ' + price + (item.currency === 'DIAMOND' ? ' 💎' : ' 🪙') +
       ' · продавец: ' + item.seller_name;
     const control = document.createElement('button');
@@ -469,8 +471,13 @@ async function refresh() {
   const linkedLabel = el('connected-platforms');
   if (linkedLabel) {
     linkedLabel.hidden = false;
-    linkedLabel.textContent = '🔗 Аккаунты: Telegram ' + (linked.telegram ? '✅' : '❌') +
-      ' | ВКонтакте ' + (linked.vk ? '✅' : '❌');
+    for (const platform of ['telegram','vk']) {
+      const label = el(platform + '-link-state');
+      if (label) {
+        label.textContent = linked[platform] ? '✓ Привязан' : 'Не привязан';
+        label.classList.toggle('linked', Boolean(linked[platform]));
+      }
+    }
   }
   const linkButton = el('create');
   if (linkButton) {
@@ -574,6 +581,13 @@ async function checkAccess(){
   }
 }
 document.addEventListener('DOMContentLoaded',()=>{
+  const profileToggle = el('profile-toggle');
+  if (profileToggle) profileToggle.onclick = () => {
+    const details = el('account-details');
+    if (!details || !signedIn) return;
+    details.open = !details.open;
+    if (details.open) details.scrollIntoView?.({block:'nearest'});
+  };
   el('login').onclick=async()=>{
     if(busy)return;
     busy=true;
@@ -653,6 +667,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         finally { reloadButton.disabled = false; }
       };
       await refresh();
+      notice('');
       try { await Promise.all([refreshRaids(), refreshRanking(), refreshMarket()]); }
       catch(e) { notice('Королевство открыто, но рынок, рейтинг или рейды пока недоступны.'); }
       el('login').hidden=true;
@@ -661,7 +676,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       el('create').hidden=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
       el('create').disabled=Boolean(state.connectedAccounts.telegram && state.connectedAccounts.vk);
       showKingdom(true);
-      notice('👑 Королевство загружено. Игровой прогресс общий в Telegram и ВКонтакте.');
+
     }catch(e){
       // A valid login followed by an API/game-loading error is not an invalid
       // platform signature. Reopen the retryable entry screen, never show a

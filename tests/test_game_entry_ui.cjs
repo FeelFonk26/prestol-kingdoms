@@ -6,15 +6,17 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.html'), 'utf8');
 const source = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.js'), 'utf8');
+const rewardsHtml = fs.readFileSync(path.join(__dirname, '../webapp/components/rewards-ru.html'), 'utf8');
 
 function gameFixture({recognized = true, profileFailure = false, expiredAuth = false, platform = "telegram", photoUrl = null, claimedDaily = false} = {}) {
-  const tags = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)];
+  const tags = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g), ...rewardsHtml.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)];
   const elements = new Map(tags.map(match => [match[1], {
     id: match[1], hidden: /\bhidden(?:\s|>|=)/.test(match[0]),
     disabled: false, style: {}, dataset: {}, textContent: '',
     addEventListener: () => {}, replaceChildren: () => {},
     append: () => {}, classList: {toggle: () => {}},
     click() {
+      if (this.disabled) return Promise.resolve();
       if (this.onclick) {
         const call = Promise.resolve(this.onclick());
         tasks.push(call);
@@ -65,7 +67,16 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
     opponents: async () => ({opponents:[],next_after:null}),
     leaderboard: async () => ({players:[]}),
     battleHistory: async () => ({battles:[]}),
-    action: async () => {throw new Error('No game transactions in UI test');},
+    action: async (action) => {
+      calls.push('action:' + action);
+      if (action !== 'claim_daily') throw new Error('Unexpected game transaction');
+      if (p.daily_claimed_at && Date.now() - Date.parse(p.daily_claimed_at) < 86400000)
+        return {ok:false,message:'Награда будет доступна позже'};
+      p.gold += 500;
+      p.daily_claimed_at = new Date().toISOString();
+      p.next_streak_day = 2;
+      return {ok:true,message:'День 1: получено 500 золота',gold:p.gold,diamonds:p.diamonds};
+    },
   };
   const fetch = async () => ({ok:true, text:async () => '<section></section>'});
   vm.runInNewContext(source, {
@@ -123,7 +134,8 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   assert.match(html, /id="free-badge"[^>]*>FREE</);
   assert.match(html, /\.wheel-controls\s*\.btn\s*\{[^}]*white-space:normal/);
   assert.match(html, /\.guide-scroll\s*\{[^}]*overflow-y:auto/);
-  assert.match(html, /#game-status:not\(:empty\)\s*\{[^}]*top:calc\(72px/);
+  assert.match(html, /#game-status:not\(:empty\)\s*\{[^}]*top:calc\(8px/);
+  assert.match(html, /#streak-claim:disabled\s*\{[^}]*background:#e9edf4/);
 
   const claimedStreak = gameFixture({claimedDaily:true});
   await claimedStreak.open();
@@ -133,6 +145,28 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   assert.equal(claimedStreak.get('streak-overlay').hidden, false);
   assert.equal(claimedStreak.get('streak-claim').disabled, true,
     'Only claiming is cooldown-gated, not viewing prizes');
+  assert.match(claimedStreak.get('streak-status').textContent, /Награда уже получена.*через/);
+  assert.equal(claimedStreak.get('streak-claim').textContent, '✓ Уже получено сегодня');
+  await claimedStreak.get('streak-claim').click();
+  assert.equal(claimedStreak.calls.includes('action:claim_daily'), false,
+    'A disabled reward must not make an action request');
+  claimedStreak.get('streak-close').click();
+  claimedStreak.get('btn-daily').click();
+  assert.equal(claimedStreak.get('streak-overlay').hidden, false,
+    'The rewards tab and home bonus must open the same calendar');
+  assert.equal(claimedStreak.get('btn-daily').disabled, false);
+
+  loaded.get('quick-daily').click();
+  assert.equal(loaded.get('streak-claim').disabled, false,
+    'Unclaimed reward must be enabled');
+  await loaded.get('streak-claim').click();
+  assert.equal(loaded.calls.filter(value=>value==='action:claim_daily').length, 1);
+  assert.equal(loaded.get('streak-claim').disabled, true,
+    'Successful claim must immediately start the cooldown');
+  assert.match(loaded.get('streak-status').textContent, /Награда уже получена/);
+  await loaded.get('streak-claim').click();
+  assert.equal(loaded.calls.filter(value=>value==='action:claim_daily').length, 1,
+    'A second tap must not award another daily bonus');
 
   const telegramPortrait = gameFixture({photoUrl:'https://cdn.example.com/avatar.jpg'});
   await telegramPortrait.open();

@@ -93,6 +93,11 @@ async function run() {
 
   // If Telegram sent old data through ALL channels, provide safe ages and
   // a server/device clock hint, never a raw signed string or identity.
+  const serverSkew = client('telegram', {
+    error: 'authentication_failed', reason: 'telegram_clock_skew'
+  }, 401);
+  await assert.rejects(() => serverSkew.auth.status(), /времени|часов сервера/);
+
   const staleOnly = client('telegram', {
     error: 'authentication_failed', reason: 'telegram_launch_expired'
   }, 401, '', signedLaunch(now - 49 * 3600),

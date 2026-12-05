@@ -88,7 +88,7 @@ async def update_balance(
     await session.commit()
     return True
 
-async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool = True) -> tuple[bool, int, int, str]:
+async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool = True, streak_day: int = 1) -> tuple[bool, int, int, str]:
     if commit:
         user = await lock_army_player(session, user)
     now = datetime.utcnow()
@@ -98,9 +98,17 @@ async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool 
         minutes, _ = divmod(remainder, 60)
         return False, 0, 0, f"Награда будет доступна через {hours} ч {minutes} мин"
 
-    # Multiplier for VIPs
-    gold = settings.DAILY_GOLD_REWARD * (2 if user.is_vip else 1)
-    diamonds = settings.DAILY_DIAMOND_REWARD * (2 if user.is_vip else 1)
+    # Original seven-day Piko rewards, with VIP doubling currency.
+    rewards = ((500, 0), (1000, 2), (2500, 5), (5000, 10),
+               (10000, 15), (20000, 25), (50000, 50))
+    if not 1 <= streak_day <= 7:
+        raise ValueError("Invalid streak day")
+    base_gold, base_diamonds = rewards[streak_day - 1]
+    gold = base_gold * (2 if user.is_vip else 1)
+    diamonds = base_diamonds * (2 if user.is_vip else 1)
+    if streak_day == 7:
+        now_shield = user.base.shield_until
+        user.base.shield_until = max(now, now_shield) + timedelta(hours=12) if now_shield else now + timedelta(hours=12)
 
     user.gold_coins += gold
     user.diamonds += diamonds
@@ -109,7 +117,7 @@ async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool 
         await session.commit()
     else:
         await session.flush()
-    return True, gold, diamonds, f"Получено {gold} золота и {diamonds} алмазов!"
+    return True, gold, diamonds, f"День {streak_day}: получено {gold} золота и {diamonds} алмазов!" + (" Щит на 12 часов активирован." if streak_day == 7 else "")
 
 VIP_PLANS = {
     "2d": {"days": 2, "cost": 100, "label": "2-Day VIP Pass"},

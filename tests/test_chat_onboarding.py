@@ -13,7 +13,7 @@ from database.models import user, base, army, market, battle, group, platform_id
 from database.models.platform_identity import PlayerAccount, PlatformIdentity
 from services.chat_onboarding import (
     entry_state, create_from_chat, issue_link_from_chat,
-    preview_link_from_chat, confirm_link_from_chat,
+    preview_link_from_chat, confirm_link_from_chat, complete_staged_link_from_chat,
     stage_link_from_chat, confirm_staged_link_from_chat,
     cancel_staged_link_from_chat, approve_link_from_source,
     owner_requests, reject_owner_request, profile_from_chat,
@@ -155,6 +155,72 @@ class ChatOnboardingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await db.execute(
                 select(func.count()).select_from(user.User)
             )).scalar_one(), 1)
+
+    async def test_one_confirmation_links_vk_character_into_telegram_and_preserves_gold(self):
+        async with self.sessions() as db, db.begin():
+            origin = await create_from_chat(db, "vk", 501)
+            player = await db.get(user.User, -501)
+            player.gold_coins = 7321
+            token, target = await issue_link_from_chat(db, "vk", 501)
+            self.assertEqual(target, "telegram")
+        async with self.sessions() as db, db.begin():
+            pending = await stage_link_from_chat(db, token, "telegram", 601)
+            self.assertEqual((await entry_state(db, "telegram", 601)).status, "new")
+            linked = await complete_staged_link_from_chat(
+                db, "telegram", 601, pending.request_ref)
+            self.assertEqual(linked.account_id, origin.account_id)
+            self.assertEqual(linked.status, "ready")
+        async with self.sessions() as db:
+            profile_vk = await profile_from_chat(db, "vk", 501)
+            profile_tg = await profile_from_chat(db, "telegram", 601)
+            self.assertEqual(profile_vk, profile_tg)
+            self.assertEqual(profile_tg.gold, 7321)
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(user.User))).scalar_one(), 1)
+        async with self.sessions() as db, db.begin():
+            with self.assertRaises(ValueError):
+                await complete_staged_link_from_chat(db, "telegram", 601, pending.request_ref)
+
+    async def test_one_confirmation_links_telegram_character_into_vk_and_preserves_army(self):
+        async with self.sessions() as db, db.begin():
+            origin = await create_from_chat(db, "telegram", 601)
+            token, target = await issue_link_from_chat(db, "telegram", 601)
+            self.assertEqual(target, "vk")
+            preview = await stage_link_from_chat(db, token, "vk", 501)
+            linked = await complete_staged_link_from_chat(db, "vk", 501, preview.request_ref)
+            self.assertEqual(linked.account_id, origin.account_id)
+            self.assertEqual((await entry_state(db, "vk", 501)).status, "ready")
+        async with self.sessions() as db:
+            self.assertEqual(await profile_from_chat(db, "telegram", 601),
+                             await profile_from_chat(db, "vk", 501))
+            self.assertEqual((await db.execute(
+                select(func.count()).select_from(user.User))).scalar_one(), 1)
+
+    async def test_one_confirmation_fails_closed_on_wrong_ref_expiry_or_second_hero(self):
+        from datetime import timedelta
+        from services.platform_accounts import digest, now_utc
+        from database.models.platform_identity import LinkChallenge
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 601)
+            token, _ = await issue_link_from_chat(db, "telegram", 601)
+            pending = await stage_link_from_chat(db, token, "vk", 501)
+            with self.assertRaises(ValueError):
+                await complete_staged_link_from_chat(db, "vk", 501, "0" * 24)
+            # Another authenticated VK account cannot claim this identity.
+            with self.assertRaises(ValueError):
+                await complete_staged_link_from_chat(db, "vk", 502, pending.request_ref)
+            challenge = await db.get(LinkChallenge, digest(token))
+            challenge.expires_at = now_utc() - timedelta(seconds=1)
+            await db.flush()
+            with self.assertRaises(ValueError):
+                await complete_staged_link_from_chat(db, "vk", 501, pending.request_ref)
+            self.assertEqual((await entry_state(db, "vk", 501)).status, "new")
+        async with self.sessions() as db, db.begin():
+            new_token, _ = await issue_link_from_chat(db, "telegram", 601)
+            staged = await stage_link_from_chat(db, new_token, "vk", 501)
+            await create_from_chat(db, "vk", 501)
+            with self.assertRaises(AccountConflict):
+                await complete_staged_link_from_chat(db, "vk", 501, staged.request_ref)
 
     async def test_vkontakte_first_chat_confirmation_in_telegram(self):
         async with self.sessions() as db, db.begin():

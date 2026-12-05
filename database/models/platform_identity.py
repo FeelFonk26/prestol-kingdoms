@@ -100,3 +100,10 @@ class ChatLinkPending(Base):
         ForeignKey("platform_link_challenges.token_hash"), nullable=False
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class FortuneWheelState(Base):
+    """One free spin per 24 hours per shared character, not per platform."""
+    __tablename__ = "fortune_wheel_state"
+    account_id: Mapped[str] = mapped_column(ForeignKey("player_accounts.id", ondelete="CASCADE"), primary_key=True)
+    last_free_spin_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

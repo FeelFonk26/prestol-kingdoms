@@ -247,7 +247,7 @@ class GameplayTests(unittest.IsolatedAsyncioTestCase):
             first = await execute_action(db, self.account,
                 {"request_id": key, "action": "raid", "target_account_id": target})
             self.assertTrue(first["ok"])
-            with self.assertRaisesRegex(ValueError, "Request ID conflict"):
+            with self.assertRaisesRegex(ValueError, "Конфликт идентификатора действия"):
                 await execute_action(db, self.account,
                     {"request_id": key, "action": "raid",
                      "target_account_id": second_target})

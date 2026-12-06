@@ -8,7 +8,9 @@ const html = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.html'),
 const source = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.js'), 'utf8');
 const rewardsHtml = fs.readFileSync(path.join(__dirname, '../webapp/components/rewards-ru.html'), 'utf8');
 
-function gameFixture({recognized = true, profileFailure = false, expiredAuth = false, platform = "telegram", photoUrl = null, claimedDaily = false} = {}) {
+function gameFixture({recognized = true, profileFailure = false, expiredAuth = false, platform = "telegram", photoUrl = null, claimedDaily = false, wheelCooldownMs = null} = {}) {
+  let virtualNow = Date.now();
+  class MockDate extends Date { static now() { return virtualNow; } }
   const tags = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g), ...rewardsHtml.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)];
   const elements = new Map(tags.map(match => [match[1], {
     id: match[1], hidden: /\bhidden(?:\s|>|=)/.test(match[0]),
@@ -26,6 +28,7 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   }]));
   const listeners = {};
   const tasks = [];
+  const intervals = [];
   const document = {
     getElementById: id => elements.get(id) || null,
     querySelectorAll: () => [],
@@ -38,6 +41,8 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
     name: 'Князь',
     gold: 1530, diamonds: 25, is_vip: false,
     daily_claimed_at:claimedDaily ? new Date().toISOString() : null,
+    wheel_last_free_spin_at: wheelCooldownMs === null ? null
+      : new Date(virtualNow - (86400000 - wheelCooldownMs)).toISOString(),
     raid_horns: 3, connected_accounts: {telegram:true, vk:true},
     inventory: [], base: {
       hq_level: 1, collector_level: 1, wall_level: 1,
@@ -83,11 +88,13 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
     document, window: {confirm: () => true, Telegram: {WebApp: {close: () => closeCalls.push(true),
       initDataUnsafe: {user:{id:4321,photo_url:platform === 'telegram' ? photoUrl : null}}}},
       vkBridge: {send: async () => ({id:4321,photo_200:platform === 'vk' ? photoUrl : null})}}, PrestolAuth, fetch,
-    setInterval: () => {}, crypto: {randomUUID:()=>'test-id'}, navigator:{}, URL,
+    setInterval: fn => {intervals.push(fn);}, Date: MockDate,
+    crypto: {randomUUID:()=>'test-id'}, navigator:{}, URL,
     console,
   }, {filename:'shared-game.js'});
   return {
     calls, tasks, elements, closeCalls,
+    advance(ms) { virtualNow += ms; for (const fn of intervals) fn(); },
     async open() {
       listeners.DOMContentLoaded();
       // Entry probe runs asynchronously and presses the hidden login button.
@@ -167,6 +174,25 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   await loaded.get('streak-claim').click();
   assert.equal(loaded.calls.filter(value=>value==='action:claim_daily').length, 1,
     'A second tap must not award another daily bonus');
+
+  // Mini App wheel timer must tick once a second and never permit a
+  // second FREE spin before the server's 24h cooldown has elapsed.
+  const freeWheel = gameFixture();
+  await freeWheel.open();
+  freeWheel.get('quick-wheel').click();
+  assert.match(freeWheel.get('wheel-countdown').textContent, /Бесплатная прокрутка доступна/);
+  assert.equal(freeWheel.get('wheel-free').disabled, false);
+  const cooldownWheel = gameFixture({wheelCooldownMs: 30000});
+  await cooldownWheel.open();
+  cooldownWheel.get('quick-wheel').click();
+  assert.match(cooldownWheel.get('wheel-countdown').textContent, /00:00:30/);
+  assert.equal(cooldownWheel.get('wheel-free').disabled, true);
+  assert.match(cooldownWheel.get('wheel-free-label').textContent, /Доступно через/);
+  cooldownWheel.advance(1000);
+  assert.match(cooldownWheel.get('wheel-countdown').textContent, /00:00:29/);
+  cooldownWheel.advance(30000);
+  assert.equal(cooldownWheel.get('wheel-free').disabled, false);
+  assert.equal(cooldownWheel.get('wheel-free-label').textContent, 'Крутить бесплатно');
 
   const telegramPortrait = gameFixture({photoUrl:'https://cdn.example.com/avatar.jpg'});
   await telegramPortrait.open();

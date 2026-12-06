@@ -231,8 +231,7 @@ async def shared_menu_message(message: Message):
         async with AsyncSessionLocal() as db:
             profile = await profile_from_chat(db, "telegram", uid)
         if profile.vk_connected:
-            await message.answer("✅ Telegram и ВКонтакте уже связаны. Прогресс общий.",
-                                 reply_markup=ready_reply_keyboard())
+            await message.answer("✅ Telegram и ВКонтакте уже связаны. Прогресс общий.")
             return
         try:
             async with AsyncSessionLocal() as db, db.begin():
@@ -278,7 +277,6 @@ async def shared_menu_message(message: Message):
             return
         await message.answer(
             f"{result['message']}\n\n🪙 {result['gold']:,} золота  |  💎 {result['diamonds']:,} алмазов",
-            reply_markup=ready_reply_keyboard(),
         )
         return
     if text == TG_VIP:
@@ -314,7 +312,7 @@ async def shared_menu_message(message: Message):
             for entry in players
         ) if players else "Рейтинг пока пуст.")
         await message.answer("🏆 <b>Богатейшие королевства</b>\n\n" + ranking,
-                             reply_markup=ready_reply_keyboard(), parse_mode="HTML")
+                             parse_mode="HTML")
         return
     if text == TG_MARKET:
         async with AsyncSessionLocal() as db:
@@ -326,7 +324,7 @@ async def shared_menu_message(message: Message):
         ) if offers else "Пока нет предложений.")
         await message.answer("🏪 <b>Общий рынок TG и VK</b>\n\n" + lines +
                              "\n\nДля покупки и продажи открой «🎮 Играть».",
-                             reply_markup=ready_reply_keyboard(), parse_mode="HTML")
+                             parse_mode="HTML")
         return
     async with AsyncSessionLocal() as db:
         profile = await profile_from_chat(db, "telegram", uid)
@@ -346,7 +344,9 @@ async def shared_menu_message(message: Message):
         content = (f"⚔️ <b>Армия {html.escape(profile.name)}</b>\n\n"
                    f"Всего войск: {profile.troops:,}\n"
                    "Найм и сражения доступны через «🎮 Играть».")
-    await message.answer(content, reply_markup=ready_reply_keyboard(), parse_mode="HTML")
+    # Keep the existing collapsible keyboard in Telegram, rather than
+    # re-attaching and reopening it on every ordinary bot reply.
+    await message.answer(content, parse_mode="HTML")
 
 
 class HasUnconfirmedRegistration(BaseFilter):

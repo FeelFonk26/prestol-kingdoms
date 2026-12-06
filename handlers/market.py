@@ -24,7 +24,7 @@ async def format_market_overview(session: AsyncSession) -> tuple[str, InlineKeyb
             "━━━━━━━━━━━━━━━━━━━━━\n"
             "📦 *На рынке пока нет объявлений.*\n\n"
             "Размести первое объявление командой:\n"
-            "`/sell <item_type> <price> <currency>`\n\n"
+            "`/sell <предмет> <цена> <валюта>`\n\n"
             "💡 Доступные предметы:\n"
             + "\n".join([f"• `{k}`: {v}" for k, v in ALLOWED_ITEM_TYPES.items()])
         )
@@ -88,7 +88,7 @@ async def cb_sell_guide(call: CallbackQuery):
     guide = (
         "📖 **КАК ПРОДАВАТЬ НА РЫНКЕ** 🏪\n\n"
         "Для выставления предмета используй команду:\n"
-        "`/sell <item_type> <price> <currency>`\n\n"
+        "`/sell <предмет> <цена> <валюта>`\n\n"
         "📌 **Доступные предметы:**\n"
         "• `SHIELD` - Защитный щит на 12 часов\n"
         "• `TROOP_CRATE` - 100 пехотинцев и 50 лучников\n"
@@ -141,7 +141,7 @@ async def cmd_cancel_sell(message: Message, current_user: User, session: AsyncSe
 async def cmd_buy(message: Message, current_user: User, session: AsyncSession):
     args = message.text.split() if message.text else []
     if len(args) < 2:
-        await message.answer("⚠️ **Формат:** `/buy <listing_id>` (например, `/buy 1`)")
+        await message.answer("⚠️ **Формат:** `/buy <номер_объявления>` (например, `/buy 1`)")
         return
 
     try:
@@ -184,7 +184,7 @@ async def show_vip_menu(event: Message | CallbackQuery, current_user: User):
         f"💎 Твой баланс: `{current_user.diamonds:,}` алмазов\n\n"
         f"🌟 **Преимущества VIP:**\n"
         f"• ✨👑 **Золотое имя:** выделение в рейтингах и профиле.\n"
-        f"• 💎 **Diamond Market Trading**: List & sell kingdom assets for pure алмазов!\n"
+        f"• 💎 **Торговля за алмазы:** выставляй предметы на рынке за 💎.\n"
         f"• 🎁 **Двойные награды:** больше золота и алмазов за `/daily` !\n"
         f"• ⛏️ **Ускоренная шахта:** +50% к добыче золота.\n"
         f"• 🛡️ **Оповещения:** уведомления об окончании защиты крепости.\n"

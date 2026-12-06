@@ -415,12 +415,8 @@ function renderWheel() {
   const last=state.user.wheelLastFreeSpinAt;
   const remaining=Number.isFinite(last) ? Math.max(0,last+86400000-Date.now()) : 0;
   const available=remaining<=0;
-  const countdown=available?'🎁 Бесплатная прокрутка доступна'
-    :'⏳ Следующая бесплатная прокрутка через '+formatWheelCountdown(remaining);
   const status=el('quick-wheel-status');
   if(status)status.textContent=available?'Бесплатный шанс':'Бесплатно через '+formatWheelCountdown(remaining);
-  const counter=el('wheel-countdown');
-  if(counter && counter.textContent!==countdown)counter.textContent=countdown;
   const label=el('wheel-free-label');
   if(label)label.textContent=available?'Крутить бесплатно':'Доступно через '+formatWheelCountdown(remaining);
   if(el('wheel-free'))el('wheel-free').disabled=!available||busy||wheelAnimating;

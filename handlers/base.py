@@ -22,10 +22,10 @@ def format_base_card(user: User) -> str:
     if base.is_shielded and base.shield_until:
         rem = base.shield_until - datetime.utcnow()
         hrs, mins = divmod(int(rem.total_seconds()), 3600)
-        shield_info = f"🛡️ **Peace Treaty Active:** `{hrs}h {mins // 60}m remaining`\n   *Vault Safe • 0 🪙 at risk from raids*"
+        shield_info = f"🛡️ **Защитный щит активен:** `{hrs} ч {mins // 60} мин осталось`\n   *Казна защищена • 0 🪙 под угрозой*"
     else:
         at_risk = int(user.gold_coins * 0.70)
-        shield_info = f"⚠️ **THREAT STATUS: EXPOSED (HIGH RISK)**\n   *Rivals can raid up to `{at_risk:,} 🪙` right now!*\n   *(Defenders keep 30% safe, but activate Divine Shield (10 💎) or reinforce walls!)*"
+        shield_info = f"⚠️ **ЩИТ НЕАКТИВЕН: УГРОЗА НАБЕГОВ**\n   *При набеге можно потерять до `{at_risk:,} 🪙` !*\n   *(30% золота защищено. Включи щит или укрепи стены.)*"
 
     # Wall HP health bar
     hp_pct = max(0, min(100, int((base.wall_hp / base.max_wall_hp) * 100)))
@@ -39,22 +39,22 @@ def format_base_card(user: User) -> str:
     vip_mine_rate = int(base.collector_level * 5 * 1.5)
 
     return (
-        f"🏰 **KINGDOM CITADEL & DEFENSE** 🛡️\n"
+        f"🏰 **КРЕПОСТЬ И ОБОРОНА** 🛡️\n"
         f"━━━━━━━━━━━━━━━━━━━━━\n"
-        f"👑 **Ruler:** `{user.full_name}`\n"
-        f"🏛️ **Headquarters:** `Level {base.hq_level}` (Upgrade: {next_hq_cost:,} 🪙)\n"
-        f"🧱 **Fortress Wall:** `Level {base.wall_level}`\n"
-        f"   HP: `{base.wall_hp} / {base.max_wall_hp}` [{health_bar} {hp_pct}%]\n"
-        f"   (Upgrade Wall: {next_wall_cost:,} 🪙)\n\n"
-        f"🗼 **Defense Turrets:** `Level {base.defense_turret_level}`\n"
-        f"   Total Defense Power: `{base.defense_power}` 🛡️\n"
-        f"   (Upgrade Turrets: {next_turret_cost:,} 🪙)\n\n"
-        f"⛏️ **Gold Mine Generator:** `Level {base.collector_level}` (Upgrade: {next_mine_cost:,} 🪙)\n"
-        f"   Status: Generating ~`{base.collector_level * 5}` Gold/min (VIP: ~`{vip_mine_rate}` Gold/min)\n\n"
-        f"🔰 **Protection Status:**\n"
+        f"👑 **Правитель:** `{user.full_name}`\n"
+        f"🏛️ **Цитадель:** `Уровень {base.hq_level}` (Улучшение: {next_hq_cost:,} 🪙)\n"
+        f"🧱 **Крепостная стена:** `Уровень {base.wall_level}`\n"
+        f"   Прочность: `{base.wall_hp} / {base.max_wall_hp}` [{health_bar} {hp_pct}%]\n"
+        f"   (Улучшение стены: {next_wall_cost:,} 🪙)\n\n"
+        f"🗼 **Защитные башни:** `Уровень {base.defense_turret_level}`\n"
+        f"   Общая сила обороны: `{base.defense_power}` 🛡️\n"
+        f"   (Улучшение башен: {next_turret_cost:,} 🪙)\n\n"
+        f"⛏️ **Золотая шахта:** `Уровень {base.collector_level}` (Улучшение: {next_mine_cost:,} 🪙)\n"
+        f"   Добыча: примерно `{base.collector_level * 5}` золота/мин (VIP: ~`{vip_mine_rate}` золота/мин)\n\n"
+        f"🔰 **Состояние защиты:**\n"
         f"{shield_info}\n"
         f"━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🪙 Treasury: `{user.gold_coins:,}` Gold | 💎 `{user.diamonds}` Diamonds"
+        f"🪙 Казна: `{user.gold_coins:,}` золота | 💎 `{user.diamonds}` алмазов"
     )
 
 @router.message(Command("base"))

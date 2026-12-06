@@ -1,6 +1,8 @@
 import asyncio
 import html
+import json
 from datetime import datetime
+from uuid import NAMESPACE_URL, uuid5
 from aiogram import Bot
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from aiogram.exceptions import TelegramAPIError
@@ -10,10 +12,8 @@ from core.database import AsyncSessionLocal
 from core.config import settings
 from core.logger import logger
 from database.models import UserBase
-from database.models.platform_identity import PlayerAccount, PlatformIdentity
-
-# In-memory tracking of sent alert thresholds: set of (user_id, shield_until_iso, threshold_tag)
-_sent_shield_alerts = set()
+from database.models.platform_identity import PlayerAccount, PlatformIdentity, GameplayReceipt
+from services.platform_accounts import digest
 
 def get_shield_alert_keyboard() -> InlineKeyboardMarkup:
     """Only action buttons needed to inspect or protect the fortress."""
@@ -65,6 +65,44 @@ def format_shield_alert(tag: str, user_name: str, gold_at_risk: int) -> str:
     raise ValueError("Unknown shield alert threshold")
 
 
+def alert_receipt_id(account_id: str, shield_until_iso: str, threshold_tag: str) -> str:
+    """Stable across restarts and processes, tied to the exact shield expiry."""
+    return str(uuid5(NAMESPACE_URL,
+        f"prestol:telegram:shield-notice:{account_id}:{shield_until_iso}:{threshold_tag}"))
+
+
+async def reserve_shield_alert(account_id: str, shield_until_iso: str,
+                               threshold_tag: str) -> bool:
+    """Atomically claim a single notification in existing PostgreSQL receipts.
+
+    PlayerAccount row lock serializes claims by separate polling processes.
+    Reserve before the network request: an uncertain network response cannot
+    safely be treated as a failure and resent to the player.
+    """
+    claim_id = alert_receipt_id(account_id, shield_until_iso, threshold_tag)
+    async with AsyncSessionLocal.begin() as db:
+        account = (await db.execute(select(PlayerAccount).where(
+            PlayerAccount.id == account_id).with_for_update())).scalar_one_or_none()
+        if account is None:
+            return False
+        if await db.get(GameplayReceipt, (account_id, claim_id)) is not None:
+            return False
+        db.add(GameplayReceipt(
+            account_id=account_id,
+            request_id=claim_id,
+            payload_hash=digest(f"shield-notice:{shield_until_iso}:{threshold_tag}"),
+            response_json=json.dumps({
+                "kind": "telegram_shield_notice",
+                "shield_until": shield_until_iso,
+                "threshold": threshold_tag,
+                "status": "reserved"
+            }),
+            created_at=datetime.utcnow(),
+        ))
+        await db.flush()
+    return True
+
+
 async def check_and_send_shield_alerts(bot: Bot) -> None:
     now = datetime.utcnow()
     try:
@@ -84,13 +122,16 @@ async def check_and_send_shield_alerts(bot: Bot) -> None:
                 diff = base.shield_until - now
                 rem_seconds = int(diff.total_seconds())
                 shield_iso = base.shield_until.isoformat()
-                identity = (await session.execute(select(PlatformIdentity.external_id)
+                identity = (await session.execute(
+                    select(PlatformIdentity.account_id, PlatformIdentity.external_id)
                     .join(PlayerAccount, PlayerAccount.id == PlatformIdentity.account_id)
                     .where(PlayerAccount.legacy_telegram_id == user.telegram_id,
-                           PlatformIdentity.platform == "telegram"))).scalar_one_or_none()
-                user_id = identity if identity is not None else user.telegram_id
-                if user_id <= 0:
+                           PlatformIdentity.platform == "telegram")
+                )).one_or_none()
+                # Never send a Telegram notification to a synthetic VK ID.
+                if identity is None:
                     continue
+                account_id, user_id = identity
                 gold_at_risk = int(user.gold_coins * 0.70)
                 user_name = user.full_name or "Правитель"
 
@@ -99,27 +140,32 @@ async def check_and_send_shield_alerts(bot: Bot) -> None:
                            (7200, "2h"), (21600, "6h")]
 
                 for threshold_seconds, tag in targets:
-                    alert_key = (user_id, shield_iso, tag)
-                    if rem_seconds <= threshold_seconds and alert_key not in _sent_shield_alerts:
-                        # Mark as sent immediately to avoid duplicates
-                        _sent_shield_alerts.add(alert_key)
-                        try:
-                            await bot.send_message(
-                                chat_id=user_id,
-                                text=format_shield_alert(tag, user_name, gold_at_risk),
-                                reply_markup=get_shield_alert_keyboard(),
-                                parse_mode="HTML"
-                            )
-                            logger.info(f"Sent {tag} shield expiration alert to user {user_id} ({user_name})")
-                        except TelegramAPIError as tg_err:
-                            logger.debug(f"Could not send shield alert to user {user_id}: {tg_err}")
-                        except Exception as e:
-                            logger.error(f"Error sending shield alert to {user_id}: {e}")
-                        break  # Only send the most specific trigger for this tick
-
-        # Periodic cleanup of old alert keys
-        if len(_sent_shield_alerts) > 10000:
-            _sent_shield_alerts.clear()
+                    # Do not announce "6 hours remaining" when only 3 hours
+                    # remain, nor replay old thresholds after a service restart.
+                    # 45-second poll gives repeated opportunities in this
+                    # 3-minute crossing window (even for 5-minute warning).
+                    if not threshold_seconds - 180 < rem_seconds <= threshold_seconds:
+                        continue
+                    if not await reserve_shield_alert(account_id, shield_iso, tag):
+                        break
+                    try:
+                        await bot.send_message(
+                            chat_id=user_id,
+                            text=format_shield_alert(tag, user_name, gold_at_risk),
+                            reply_markup=get_shield_alert_keyboard(),
+                            parse_mode="HTML"
+                        )
+                        logger.info("Sent %s shield expiry notice to Telegram user %s",
+                                    tag, user_id)
+                    except TelegramAPIError as tg_err:
+                        # Claim deliberately remains recorded: Telegram may
+                        # deliver a message even if the response is uncertain.
+                        logger.warning("Telegram shield notice failed (%s): %s",
+                                       tag, type(tg_err).__name__)
+                    except Exception as exc:
+                        logger.error("Shield notice send error (%s): %s",
+                                     tag, type(exc).__name__)
+                    break
 
     except Exception as e:
         logger.error(f"Error in shield expiration notifier loop: {e}")

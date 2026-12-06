@@ -44,7 +44,8 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([button["action"]["label"] for button in markup["buttons"][3]],
                          [vk_bot.VK_RECHARGE, vk_bot.VK_TOP, vk_bot.VK_LINK_TG])
         self.assertEqual(markup["buttons"][0][0]["action"]["type"], "open_link")
-        self.assertEqual(markup["buttons"][0][0]["color"], "positive")
+        self.assertNotIn("color", markup["buttons"][0][0],
+                             "VK rejects color on open_link; preserve direct app launch")
         self.assertEqual(markup["buttons"][4][0]["action"]["label"], vk_bot.VK_MENU)
         # Temporary confirmation prompts may still use inline buttons.
         self.assertTrue(json.loads(vk_bot._keyboard(vk_bot._text_button("Да")))["inline"])

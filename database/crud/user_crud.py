@@ -120,9 +120,9 @@ async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool 
     return True, gold, diamonds, f"День {streak_day}: получено {gold} золота и {diamonds} алмазов!" + (" Щит на 12 часов активирован." if streak_day == 7 else "")
 
 VIP_PLANS = {
-    "2d": {"days": 2, "cost": 100, "label": "2-Day VIP Pass"},
-    "7d": {"days": 7, "cost": 300, "label": "7-Day Imperial VIP"},
-    "28d": {"days": 28, "cost": 1000, "label": "28-Day Sovereign VIP Crown"}
+    "2d": {"days": 2, "cost": 100, "label": "VIP на 2 дня"},
+    "7d": {"days": 7, "cost": 300, "label": "VIP на 7 дней"},
+    "28d": {"days": 28, "cost": 1000, "label": "VIP на 28 дней"}
 }
 
 async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d", *, commit: bool = True) -> tuple[bool, str]:

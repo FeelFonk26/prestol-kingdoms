@@ -401,12 +401,28 @@ function drawFortuneWheel() {
   ctx.beginPath();ctx.arc(c,c,radius,0,2*Math.PI);ctx.strokeStyle='#e8a727';ctx.lineWidth=15;ctx.stroke();
   ctx.beginPath();ctx.arc(c,c,35,0,2*Math.PI);ctx.fillStyle='#ffcf4b';ctx.fill();
 }
+function formatWheelCountdown(milliseconds) {
+  const seconds=Math.max(0,Math.ceil(milliseconds/1000));
+  const hours=Math.floor(seconds/3600);
+  const minutes=Math.floor(seconds%3600/60);
+  const rest=seconds%60;
+  return [hours,minutes,rest].map(value=>String(value).padStart(2,'0')).join(':');
+}
 function renderWheel() {
   if(!state)return;
+  // The timestamp comes from the server. The clock only counts down locally;
+  // the server rechecks the 24-hour eligibility before awarding any prize.
   const last=state.user.wheelLastFreeSpinAt;
-  const available=!last||Date.now()-last>=86400000;
+  const remaining=Number.isFinite(last) ? Math.max(0,last+86400000-Date.now()) : 0;
+  const available=remaining<=0;
+  const countdown=available?'🎁 Бесплатная прокрутка доступна'
+    :'⏳ Следующая бесплатная прокрутка через '+formatWheelCountdown(remaining);
   const status=el('quick-wheel-status');
-  if(status)status.textContent=available?'Бесплатный шанс':'За 5 алмазов';
+  if(status)status.textContent=available?'Бесплатный шанс':'Бесплатно через '+formatWheelCountdown(remaining);
+  const counter=el('wheel-countdown');
+  if(counter && counter.textContent!==countdown)counter.textContent=countdown;
+  const label=el('wheel-free-label');
+  if(label)label.textContent=available?'Крутить бесплатно':'Доступно через '+formatWheelCountdown(remaining);
   if(el('wheel-free'))el('wheel-free').disabled=!available||busy||wheelAnimating;
   if(el('wheel-paid'))el('wheel-paid').disabled=state.user.diamonds<5||busy||wheelAnimating;
 }
@@ -1080,6 +1096,9 @@ document.addEventListener('DOMContentLoaded',()=>{
 
 function tick(){
   if(!state)return;
+  // Lightweight one-second UI update; does not redraw the wheel or request
+  // state from the API on every tick.
+  if(el('wheel-overlay') && !el('wheel-overlay').hidden)renderWheel();
   const minutes=state.base.last_collected ? Math.max(0,Math.min(480,Math.floor((Date.now()-state.base.last_collected)/60000))) : 0;
   const amount=Math.floor(minutes*5*state.base.collector_level*(state.user.is_vip?1.5:1));
   if(el('mine-accumulated-num'))el('mine-accumulated-num').textContent=amount.toLocaleString('ru-RU');

@@ -33,36 +33,36 @@ MARKET_ACTIONS = {
 
 async def execute_action(db, account_id, body):
     if not isinstance(body, dict) or not isinstance(body.get("request_id"), str):
-        raise ValueError("Invalid request")
+        raise ValueError("Некорректный запрос")
     request_id = str(UUID(body["request_id"]))
     action = body.get("action")
     if not isinstance(action, str) or action not in (*ACTIONS, *MARKET_ACTIONS, "train_troops", "buy_vip", "raid", "spin_wheel"):
-        raise ValueError("Invalid action")
+        raise ValueError("Неизвестное игровое действие")
     args = {}
     if action == "spin_wheel":
         if type(body.get("paid", False)) is not bool:
-            raise ValueError("Invalid wheel spin mode")
+            raise ValueError("Некорректный режим колеса фортуны")
         args = {"paid": body.get("paid", False)}
     elif action == "train_troops":
         troop, amount = body.get("troop_type"), body.get("amount")
         if not isinstance(troop, str) or troop not in army_crud.TROOP_PRICES or type(amount) is not int or not 1 <= amount <= 1000:
-            raise ValueError("Invalid troops")
+            raise ValueError("Некорректное количество или тип войск")
         args = {"troop_type": troop, "amount": amount}
     elif action == "buy_vip":
         plan = body.get("plan_key")
         if not isinstance(plan, str) or plan not in user_crud.VIP_PLANS:
-            raise ValueError("Invalid membership plan")
+            raise ValueError("Неизвестный тариф VIP")
         args = {"plan_key": plan}
     elif action == "raid":
         target_id = body.get("target_account_id")
         if not isinstance(target_id, str):
-            raise ValueError("Invalid target account")
+            raise ValueError("Неверный аккаунт противника")
         try:
             target_id = str(UUID(target_id))
         except (TypeError, ValueError):
-            raise ValueError("Invalid target account")
+            raise ValueError("Неверный аккаунт противника")
         if target_id == account_id:
-            raise ValueError("Cannot attack own character")
+            raise ValueError("Нельзя атаковать собственного героя")
         args = {"target_account_id": target_id}
     elif action == "market_sell":
         item_type, currency, price = (
@@ -72,12 +72,12 @@ async def execute_action(db, account_id, body):
                 item_type not in market_crud.ALLOWED_ITEM_TYPES or
                 type(currency) is not str or currency not in ("GOLD", "DIAMOND") or
                 type(price) is not int or not 1 <= price <= 1_000_000_000):
-            raise ValueError("Invalid market offer")
+            raise ValueError("Некорректное объявление на рынке")
         args = {"item_type": item_type, "currency": currency, "price": price}
     elif action in ("market_buy", "market_cancel"):
         listing_id = body.get("listing_id")
         if type(listing_id) is not int or not 0 < listing_id <= 2_147_483_647:
-            raise ValueError("Invalid listing ID")
+            raise ValueError("Неверный номер объявления")
         args = {"listing_id": listing_id}
     fingerprint = digest(json.dumps([action, args], sort_keys=True))
     if action == "raid":
@@ -92,19 +92,19 @@ async def execute_action(db, account_id, body):
         opponent = by_account.get(args["target_account_id"])
         if account is None or opponent is None or (
                 account.legacy_telegram_id is None or opponent.legacy_telegram_id is None):
-            raise ValueError("Both characters must exist before an attack")
+            raise ValueError("Для набега оба персонажа должны существовать")
         if account.legacy_telegram_id == opponent.legacy_telegram_id:
-            raise ValueError("Cannot raid own linked character")
+            raise ValueError("Нельзя атаковать собственный привязанный аккаунт")
     else:
         account = (await db.execute(select(PlayerAccount).where(
             PlayerAccount.id == account_id).with_for_update())).scalar_one_or_none()
         if account is None or account.legacy_telegram_id is None:
-            raise ValueError("Character not created")
+            raise ValueError("Персонаж ещё не создан")
 
     receipt = await db.get(GameplayReceipt, (account_id, request_id))
     if receipt:
         if receipt.payload_hash != fingerprint:
-            raise ValueError("Request ID conflict")
+            raise ValueError("Конфликт идентификатора действия")
         return json.loads(receipt.response_json)
     if action == "raid":
         # A single transaction covers loot transfer, both armies/walls,
@@ -118,7 +118,7 @@ async def execute_action(db, account_id, body):
         player = by_user.get(account.legacy_telegram_id)
         defender = by_user.get(opponent.legacy_telegram_id)
         if not player or not defender or not player.army or not player.base or not defender.army or not defender.base:
-            raise ValueError("Character data incomplete")
+            raise ValueError("Игровые данные персонажа неполные")
         ok, message, outcome = await execute_attack(
             db, player, defender, commit=False, already_locked=True)
         response = {"ok": ok, "message": message, "gold": player.gold_coins,
@@ -132,7 +132,7 @@ async def execute_action(db, account_id, body):
         player = (await db.execute(select(User).where(User.telegram_id == account.legacy_telegram_id)
             .options(selectinload(User.army), selectinload(User.base)).with_for_update())).scalar_one_or_none()
         if player is None or player.army is None or player.base is None:
-            raise ValueError("Character incomplete")
+            raise ValueError("Персонаж не готов")
         streak = await db.get(DailyStreakState, account_id)
         if streak is None:
             streak = DailyStreakState(account_id=account_id, next_day=1)
@@ -155,7 +155,7 @@ async def execute_action(db, account_id, body):
         player = (await db.execute(select(User).where(User.telegram_id == account.legacy_telegram_id)
             .options(selectinload(User.army), selectinload(User.base)).with_for_update())).scalar_one_or_none()
         if player is None or player.army is None or player.base is None:
-            raise ValueError("Character incomplete")
+            raise ValueError("Персонаж не готов")
         wheel = await db.get(FortuneWheelState, account_id)
         if wheel is None:
             wheel = FortuneWheelState(account_id=account_id)
@@ -203,7 +203,7 @@ async def execute_action(db, account_id, body):
             User.telegram_id == account.legacy_telegram_id
         ).options(selectinload(User.army), selectinload(User.base)))).scalar_one_or_none()
         if player is None or player.army is None or player.base is None:
-            raise ValueError("Character incomplete")
+            raise ValueError("Персонаж не готов")
         result = await MARKET_ACTIONS[action](db, player, **args, commit=False)
         response = {"ok": result[0], "message": result[-1],
                     "gold": player.gold_coins, "diamonds": player.diamonds,
@@ -212,7 +212,7 @@ async def execute_action(db, account_id, body):
         player = (await db.execute(select(User).where(User.telegram_id == account.legacy_telegram_id)
             .options(selectinload(User.army), selectinload(User.base)).with_for_update())).scalar_one_or_none()
         if player is None or player.army is None or player.base is None:
-            raise ValueError("Character incomplete")
+            raise ValueError("Персонаж не готов")
         handler = (army_crud.train_troops if action == "train_troops" else
                    user_crud.buy_vip if action == "buy_vip" else ACTIONS[action])
         result = await handler(db, player, **args, commit=False)

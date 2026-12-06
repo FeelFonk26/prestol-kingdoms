@@ -1,4 +1,4 @@
-"""Persistent Telegram keyboard for a verified shared-world character.
+"""Compact collapsible Telegram keyboard for a verified shared-world character.
 
 This is chat navigation. Telegram's blue system 'Play' menu button opens the signed Mini App
 in one tap. The visible reply-keyboard 'Play' needs an additional signed
@@ -32,6 +32,9 @@ def ready_reply_keyboard() -> ReplyKeyboardMarkup:
              KeyboardButton(text=TG_LINK)],
             [KeyboardButton(text=TG_MENU)],
         ],
-        resize_keyboard=True, is_persistent=True,
+        # Let Android/Telegram collapse the custom keyboard after a tap
+        # while keeping it available through the keyboard toggle icon.
+        # The bot cannot override the operating system's Back key.
+        resize_keyboard=True, one_time_keyboard=True, is_persistent=False,
         input_field_placeholder="Выбери действие королевства",
     )

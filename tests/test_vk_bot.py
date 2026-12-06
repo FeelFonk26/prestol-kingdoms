@@ -56,6 +56,37 @@ class VKBotTests(unittest.IsolatedAsyncioTestCase):
                     call.assert_awaited_once()
 
 
+class VKKeyboardTransportTests(unittest.IsolatedAsyncioTestCase):
+    def test_vk_link_button_has_no_unsupported_color(self):
+        action = vk_bot._url_button("🎮 Играть", "https://vk.com/app123", color="positive")
+        self.assertEqual(action["action"]["type"], "open_link")
+        self.assertNotIn("color", action)
+
+    async def test_invalid_keyboard_recovers_with_minimal_menu(self):
+        event = {"id": 777, "peer_id": 123, "from_id": 123, "text": "Начать"}
+        raw = vk_bot._menu(vk_bot.EntryState("ready", "Князь"))[1]
+        async def call(_http, method, **kwargs):
+            self.assertEqual(method, "messages.send")
+            if "Основное меню обновляется" not in kwargs["message"]:
+                raise vk_bot.VKAPIError(method, 911)
+            self.assertEqual(json.loads(kwargs["keyboard"])["buttons"][0][0]["action"]["label"],
+                             vk_bot.VK_MENU)
+            return 100
+        with patch.object(vk_bot, "vk_call", new=AsyncMock(side_effect=call)) as invoke:
+            await vk_bot._send_vk(None, 123, event, "Главное меню", raw)
+            self.assertEqual(invoke.await_count, 2)
+
+    async def test_other_vk_errors_raise_only_numeric_code(self):
+        event = {"id": 777, "peer_id": 123, "from_id": 123, "text": "Начать"}
+        with patch.object(vk_bot, "vk_call",
+                          new=AsyncMock(side_effect=vk_bot.VKAPIError("messages.send", 901))) as invoke:
+            with self.assertRaises(vk_bot.VKAPIError) as failure:
+                await vk_bot._send_vk(None, 123, event, "test", "{}")
+            self.assertEqual(failure.exception.code, 901)
+            self.assertNotIn("token", str(failure.exception).lower())
+            invoke.assert_awaited_once()
+
+
 class VKChatFirstTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")

@@ -180,13 +180,13 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   const freeWheel = gameFixture();
   await freeWheel.open();
   freeWheel.get('quick-wheel').click();
-  assert.equal(freeWheel.get('wheel-countdown'), null, 'No duplicate countdown above the button');
+  assert.equal(freeWheel.get('wheel-countdown'), undefined, 'No duplicate countdown above the button');
   assert.equal(freeWheel.get('wheel-free-label').textContent, 'Крутить бесплатно');
   assert.equal(freeWheel.get('wheel-free').disabled, false);
   const cooldownWheel = gameFixture({wheelCooldownMs: 30000});
   await cooldownWheel.open();
   cooldownWheel.get('quick-wheel').click();
-  assert.equal(cooldownWheel.get('wheel-countdown'), null);
+  assert.equal(cooldownWheel.get('wheel-countdown'), undefined);
   assert.equal(cooldownWheel.get('wheel-free').disabled, true);
   assert.match(cooldownWheel.get('wheel-free-label').textContent, /Доступно через 00:00:30/);
   cooldownWheel.advance(1000);

@@ -79,9 +79,9 @@ async def recharge_war_horn(session: AsyncSession, user: User, *, commit: bool =
         user = await lock_army_player(session, user)
     horns, _ = get_current_raid_horns(user)
     if horns >= 3:
-        return False, "📯 War Horns are already at maximum capacity (3/3)!"
+        return False, "📯 Боевые рога уже восстановлены (3/3)!"
     if user.diamonds < 3:
-        return False, "❌ Insufficient Diamonds! Need 3 💎 Diamonds to recharge +1 War Horn."
+        return False, "❌ Недостаточно алмазов! Нужно 3 💎 для восстановления рога."
     
     user.diamonds -= 3
     user.raid_horns = min(3, horns + 1)
@@ -90,7 +90,7 @@ async def recharge_war_horn(session: AsyncSession, user: User, *, commit: bool =
         await session.commit()
     else:
         await session.flush()
-    return True, f"📯 **War Horn Sounded!** +1 Raid Energy ready ({user.raid_horns}/3) (-3 💎)."
+    return True, f"📯 **Боевой рог восстановлен!** +1 энергия набега ({user.raid_horns}/3) (-3 💎)."
 
 async def execute_attack(
     session: AsyncSession,
@@ -102,12 +102,12 @@ async def execute_attack(
 ) -> tuple[bool, str, BattleResult | None]:
     # 1. Validation Checks
     if attacker.telegram_id == defender.telegram_id:
-        return False, "❌ You cannot attack your own base, General!", None
+        return False, "❌ Нельзя атаковать собственную крепость!", None
 
     if not already_locked:
         attacker, defender = await lock_players(session, attacker, defender)
     if attacker.army.total_troops < 5:
-        return False, "❌ You need at least 5 troops in your Army to launch an attack! Train more in `/barracks`.", None
+        return False, "❌ Для набега нужно не менее 5 воинов! Набери войска через `/barracks`.", None
 
     now = datetime.utcnow()
     
@@ -116,17 +116,17 @@ async def execute_attack(
     if horns < 1:
         mins, secs = divmod(rem_secs, 60)
         return False, (
-            f"📯 **NO WAR HORNS REMAINING! (0 / 3)**\n\n"
-            f"Your battle vanguard is fatigued and cannot launch a raid right now.\n"
-            f"⏳ **Next Horn in:** `{mins}m {secs}s` (15m recovery per horn)\n\n"
-            f"💡 *Recharge instantly for 3 💎 Diamonds in `/army` or below!*"
+            f"📯 **БОЕВЫЕ РОГА ЗАКОНЧИЛИСЬ! (0/3)**\n\n"
+            f"Армия пока не может отправиться в новый набег.\n"
+            f"⏳ **Следующий рог через:** `{mins} мин {secs} сек` (один рог каждые 15 минут)\n\n"
+            f"💡 *Восстанови рог за 3 💎 в разделе `/army` или кнопкой ниже!*"
         ), None
 
     # Check defender shield
     if defender.base.is_shielded:
         rem = defender.base.shield_until - now
         hrs, mins = divmod(int(rem.total_seconds()), 3600)
-        return False, f"🛡️ **Peace Treaty Active!**\nTarget base is protected by a divine shield for another **{hrs}h {mins // 60}m**.", None
+        return False, f"🛡️ **Щит крепости активен!**\nКрепость противника защищена ещё **{hrs} ч {mins // 60} мин**.", None
 
     # Deduct 1 War Horn
     attacker.raid_horns = horns - 1
@@ -178,20 +178,20 @@ async def execute_attack(
         defender.base.shield_until = now + timedelta(hours=2)
 
         report = (
-            f"⚔️ **VICTORY REPORT: RAID SUCCESSFUL!** 💥\n\n"
-            f"🏴‍☠️ **Attacker:** {player_report_name(attacker)}\n"
-            f"🏰 **Defender:** {player_report_name(defender)}\n\n"
-            f"📊 **Combat Stats:**\n"
-            f"• Attack Force: `{attacker_roll:,}` 🔥\n"
-            f"• Defense Force: `{defender_roll:,}` 🛡️\n\n"
-            f"💰 **Loot Plundered (P2P Exchange):**\n"
-            f"• 🪙 **+{loot_gold:,} Piko Gold Coins** (Vault looted up to 70%)\n"
-            f"• 🛡️ **Defender Safe Reserve:** `{defender_retained:,} 🪙` (30% Protected)\n"
-            + (f"• 💎 **+{loot_diamonds} Piko Diamonds**\n" if loot_diamonds > 0 else "") +
-            f"🧱 **Wall Damage:** `-{wall_damage} HP`\n"
-            f"🪖 **Casualties:** Lost `{infantry_lost}` Infantry in battle.\n"
-            f"📯 **War Horns Remaining:** `{attacker.raid_horns} / 3`\n\n"
-            f"🛡️ Target base granted a **2-Hour Truce Shield** to recover without repeated harassment."
+            f"⚔️ **ПОБЕДА! НАБЕГ УДАЛСЯ!** 💥\n\n"
+            f"🏴‍☠️ **Нападающий:** {player_report_name(attacker)}\n"
+            f"🏰 **Защитник:** {player_report_name(defender)}\n\n"
+            f"📊 **Ход боя:**\n"
+            f"• Сила атаки: `{attacker_roll:,}` 🔥\n"
+            f"• Сила обороны: `{defender_roll:,}` 🛡️\n\n"
+            f"💰 **Добыча после набега:**\n"
+            f"• 🪙 **+{loot_gold:,} золота** (не более 70% казны)\n"
+            f"• 🛡️ **Осталось у защитника:** `{defender_retained:,} 🪙` (защищённый остаток)\n"
+            + (f"• 💎 **+{loot_diamonds} алмазов**\n" if loot_diamonds > 0 else "") +
+            f"🧱 **Урон стене:** `-{wall_damage} HP`\n"
+            f"🪖 **Потери:** `{infantry_lost}` пехотинцев в бою.\n"
+            f"📯 **Осталось рогов:** `{attacker.raid_horns} / 3`\n\n"
+            f"🛡️ Побеждённая крепость получила **щит на 2 часа**, чтобы восстановиться."
         )
 
         battle_result = BattleResult(
@@ -211,7 +211,7 @@ async def execute_attack(
             loot_diamonds=loot_diamonds,
             attacker_losses=infantry_lost,
             wall_damage=wall_damage,
-            summary=f"Attacker won and looted {loot_gold} gold",
+            summary=f"Нападающий победил и захватил {loot_gold} gold",
             created_at=now
         )
         session.add(log)
@@ -234,17 +234,17 @@ async def execute_attack(
         defender.gold_coins += defense_bounty
 
         report = (
-            f"🛡️ **BATTLE REPORT: ATTACK REPELLED!** ❌\n\n"
-            f"🏰 **Defender's fortress stood resolute!**\n\n"
-            f"🏴‍☠️ **Attacker:** {player_report_name(attacker)}\n"
-            f"🏰 **Defender:** {player_report_name(defender)}\n\n"
-            f"📊 **Combat Stats:**\n"
-            f"• Attack Force: `{attacker_roll:,}` 🔥\n"
-            f"• Defense Force: `{defender_roll:,}` 🛡️\n\n"
-            f"💀 **Casualties:** You suffered heavy losses! `{infantry_lost}` Infantry fell in battle.\n"
-            f"💸 **Bounty Lost:** Target seized `{defense_bounty:,}` 🪙 from retreating forces.\n"
-            f"🧱 **Wall Damage Dealt:** `-{wall_damage} HP`\n"
-            f"📯 **War Horns Remaining:** `{attacker.raid_horns} / 3`"
+            f"🛡️ **ПОРАЖЕНИЕ! АТАКА ОТБИТА!** ❌\n\n"
+            f"🏰 **Крепость противника выстояла!**\n\n"
+            f"🏴‍☠️ **Нападающий:** {player_report_name(attacker)}\n"
+            f"🏰 **Защитник:** {player_report_name(defender)}\n\n"
+            f"📊 **Ход боя:**\n"
+            f"• Сила атаки: `{attacker_roll:,}` 🔥\n"
+            f"• Сила обороны: `{defender_roll:,}` 🛡️\n\n"
+            f"💀 **Большие потери:** `{infantry_lost}` пехотинцев погибло.\n"
+            f"💸 **Потеряно:** противник захватил `{defense_bounty:,}` 🪙 при отступлении.\n"
+            f"🧱 **Урон стене противника:** `-{wall_damage} HP`\n"
+            f"📯 **Осталось рогов:** `{attacker.raid_horns} / 3`"
         )
 
         battle_result = BattleResult(
@@ -264,7 +264,7 @@ async def execute_attack(
             loot_diamonds=0,
             attacker_losses=infantry_lost,
             wall_damage=wall_damage,
-            summary=f"Defender repelled raid and seized {defense_bounty} gold bounty",
+            summary=f"Защитник отбил набег и получил {defense_bounty} золота",
             created_at=now
         )
         session.add(log)

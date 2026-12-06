@@ -12,17 +12,17 @@ from core.config import settings
 router = Router(name="start")
 
 START_TEXT = (
-    "👑 **Welcome to PikoBot - The Ultimate Telegram Kingdom!** 🏰\n\n"
-    "Step into a world of empire building, tactical warfare, and real-time decentralized economy!\n\n"
-    "✨ **Your Command Headquarters:**\n"
-    "• 🎮 **Telegram Mini App**: Tap **'Play Piko 🎮'** or the button below for a full visual experience!\n"
-    "• 🪙 **Piko Gold Coins**: The standard coin of trade, training, & fortress upgrades.\n"
-    "• 💎 **Piko Diamonds**: Rare royal gems used for energy shields & premium VIP listings.\n"
-    "• 🏰 **Base & Kingdom**: Upgrade your HQ, reinforce Walls, and activate defense Turrets.\n"
-    "• ⚔️ **Army & Raids**: Train fierce troops and raid other players' bases for treasure!\n"
-    "• 🏪 **P2P Marketplace**: Trade valuable assets for Gold or Diamonds.\n"
-    "• 🏆 **Leaderboards**: Compete for the Richest Emperor and Mightiest General titles!\n\n"
-    "👇 *Choose an action below to begin your journey:* "
+    "👑 **ПРЕСТОЛ | Война королевств** 🏰\n\n"
+    "Строй крепость, набирай армию, развивай экономику и сражайся за престол!\n\n"
+    "✨ **В твоём королевстве:**\n"
+    "• 🎮 **Mini App** — игровая карта и управление крепостью.\n"
+    "• 🪙 **Золото** — покупки, найм войск и улучшения.\n"
+    "• 💎 **Алмазы** — щиты и дополнительные возможности.\n"
+    "• 🏰 **Крепость** — стены, башни и добыча золота.\n"
+    "• ⚔️ **Армия** — войска, набеги и защита.\n"
+    "• 🏪 **Рынок** — торговля предметами.\n"
+    "• 🏆 **Рейтинг** — лучшие королевства.\n\n"
+    "👇 *Выбери нужный раздел ниже.*"
 )
 
 @router.message(CommandStart())
@@ -38,9 +38,9 @@ async def cmd_start(message: Message, current_user: User):
     # Check if user arrived via flood verification link or is currently flood blocked
     if is_private and (args == "verify" or is_user_flood_blocked(message.from_user.id)):
         await message.answer(
-            "🛡️ **ANTI-FLOOD SECURITY CLEARANCE**\n\n"
-            "Your account was flagged for rapid command execution in a group chat.\n\n"
-            "To prevent Telegram API rate limits and restore your command access, please tap the button below to verify yourself:",
+            "🛡️ **ПРОВЕРКА БЕЗОПАСНОСТИ**\n\n"
+            "Ты слишком часто отправлял команды в групповом чате.\n\n"
+            "Чтобы восстановить доступ, подтверди, что ты не робот, кнопкой ниже:",
             reply_markup=flood_verify_dm_keyboard(),
             parse_mode="Markdown"
         )
@@ -53,41 +53,41 @@ async def cmd_start(message: Message, current_user: User):
         parse_mode="Markdown"
     )
     await message.answer(
-        "🕹️ **Quick Navigation Panel:**",
+        "🕹️ **Быстрый доступ:**",
         reply_markup=main_menu_keyboard(is_private=is_private)
     )
 
 @router.callback_query(F.data == "do_verify_flood")
 async def cb_do_verify_flood(call: CallbackQuery):
-    await call.answer("Verifying credentials...")
+    await call.answer("Проверяем аккаунт...")
     try:
         await call.message.edit_text(
-            "⏳ **Verifying security credentials...**\n"
+            "⏳ **Проверка безопасности...**\n"
             "`[⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛]` 0%\n"
-            "Inspecting rate telemetry & clearing queue...",
+            "Проверяем частоту команд...",
             parse_mode="Markdown"
         )
         await asyncio.sleep(1.5)
         await call.message.edit_text(
-            "⏳ **Verifying security credentials...**\n"
+            "⏳ **Проверка безопасности...**\n"
             "`[🟩🟩🟩🟩🟩⬛⬛⬛⬛⬛]` 50%\n"
-            "Validating identity & lifting group restriction...",
+            "Подтверждаем пользователя и снимаем ограничение...",
             parse_mode="Markdown"
         )
         await asyncio.sleep(1.5)
         unblock_user_flood(call.from_user.id)
         is_private = (call.message.chat.type == "private")
         await call.message.edit_text(
-            "✅ **VERIFICATION COMPLETE!** 🛡️\n\n"
-            "Your account has been verified as authentic.\n"
-            "All command restrictions in group chats have been lifted!\n\n"
-            "You may now return to your group and command your empire freely.",
+            "✅ **ПРОВЕРКА ПРОЙДЕНА!** 🛡️\n\n"
+            "Аккаунт успешно подтверждён.\n"
+            "Ограничения на команды в группах сняты!\n\n"
+            "Можешь вернуться в игровой чат.",
             reply_markup=main_menu_keyboard(is_private=is_private),
             parse_mode="Markdown"
         )
     except Exception as e:
         unblock_user_flood(call.from_user.id)
-        await call.message.answer("✅ Verification cleared! You can now use PikoBot.")
+        await call.message.answer("✅ Проверка завершена! Можешь пользоваться ПРЕСТОЛОМ.")
 
 @router.message(Command("help"))
 async def cmd_help(message: Message):
@@ -101,19 +101,19 @@ async def cmd_help(message: Message):
         )
         return
     help_text = (
-        "📜 **PikoBot Command Handbook:**\n\n"
-        "🎮 **Core Commands:**\n"
-        "• `/profile` or `/me` - View your empire profile & bank balance\n"
-        "• `/base` - Inspect your Fortress HQ, Wall HP & Mine\n"
-        "• `/army` or `/barracks` - Manage troops & recruit soldiers\n"
-        "• `/attack` - Raid an enemy (Reply to a user or `/attack @username`)\n"
-        "• `/shield` - Protect your base from attacks for 12 hours (10 💎)\n"
-        "• `/daily` - Claim your daily Gold & Diamonds\n"
-        "• `/market` - View live P2P marketplace listings\n"
-        "• `/sell <type> <price> <currency>` - List an item on marketplace\n"
-        "• `/buy <listing_id>` - Purchase an item from the market\n"
-        "• `/top` or `/leaderboard` - View rankings\n"
-        "• `/vip` - Unlock Piko VIP Membership perks"
+        "📜 **Команды ПРЕСТОЛА:**\n\n"
+        "🎮 **Основные команды:**\n"
+        "• `/profile` or `/me` — профиль героя и казна\n"
+        "• `/base` — крепость, стены и шахта\n"
+        "• `/army` or `/barracks` — армия и набор войск\n"
+        "• `/attack` — атаковать противника (ответить на сообщение или `/attack @username`)\n"
+        "• `/shield` — защитить крепость на 12 часов (10 💎)\n"
+        "• `/daily` — ежедневное золото и алмазы\n"
+        "• `/market` — объявления рынка\n"
+        "• `/sell <type> <price> <currency>` — выставить предмет\n"
+        "• `/buy <listing_id>` — купить предмет\n"
+        "• `/top` or `/leaderboard` — рейтинг\n"
+        "• `/vip` — привилегии VIP"
     )
     await message.answer(help_text, parse_mode="Markdown")
 

@@ -7,10 +7,10 @@ from database.models.market import OwnedItem, MarketEscrow
 from database.crud.army_crud import lock_players
 
 ALLOWED_ITEM_TYPES = {
-    "SHIELD": "🛡️ 12-Hour Base Shield",
-    "TROOP_CRATE": "📦 Mystery Troop Crate (100-250 Troops)",
-    "WALL_REPAIR": "🧱 Wall Reinforcement (+500 HP)",
-    "RESOURCE_PACK": "💰 Treasure Chest (+25,000 Gold)",
+    "SHIELD": "🛡️ Защитный щит на 12 часов",
+    "TROOP_CRATE": "📦 Ящик войск (100–250 бойцов)",
+    "WALL_REPAIR": "🧱 Укрепление стены (+500 прочности)",
+    "RESOURCE_PACK": "💰 Сундук золота (+25 000)",
 }
 
 

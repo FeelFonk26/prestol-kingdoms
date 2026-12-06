@@ -51,5 +51,73 @@ class RussianShieldNotificationTests(unittest.TestCase):
         self.assertIsNone(play.callback_data)
 
 
+class DurableShieldAlertTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+        from core.database import Base
+        from database.models import user, base, army, market, battle, group, platform_identity
+        from services.chat_onboarding import create_from_chat
+        from datetime import datetime, timedelta
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", 12345)
+            player_base = await db.get(base.UserBase, 12345)
+            player_base.shield_until = datetime.utcnow() + timedelta(hours=6, seconds=-20)
+
+    async def asyncTearDown(self):
+        await self.engine.dispose()
+
+    async def test_same_expiry_only_alerts_once_across_fresh_monitor_calls(self):
+        from unittest.mock import AsyncMock, patch
+        from services import shield_notifier as notifier
+        from database.models.platform_identity import GameplayReceipt
+        from sqlalchemy import select, func
+        bot = AsyncMock()
+        with patch.object(notifier, "AsyncSessionLocal", self.sessions):
+            await notifier.check_and_send_shield_alerts(bot)
+            bot.send_message.assert_awaited_once()
+            self.assertIn("6 часов", bot.send_message.await_args.kwargs["text"])
+            self.assertEqual(bot.send_message.await_args.kwargs["chat_id"], 12345)
+            self.assertEqual(bot.send_message.await_args.kwargs["parse_mode"], "HTML")
+            # Process restart cannot clear the DB claim.
+            await notifier.check_and_send_shield_alerts(bot)
+            bot.send_message.assert_awaited_once()
+        async with self.sessions() as db:
+            count = (await db.execute(select(func.count()).select_from(GameplayReceipt))).scalar_one()
+            self.assertEqual(count, 1)
+
+    async def test_existing_expiry_outside_threshold_window_does_not_replay(self):
+        from unittest.mock import AsyncMock, patch
+        from services import shield_notifier as notifier
+        from database.models import UserBase
+        from datetime import datetime, timedelta
+        async with self.sessions() as db, db.begin():
+            base = await db.get(UserBase, 12345)
+            base.shield_until = datetime.utcnow() + timedelta(hours=5)
+        bot = AsyncMock()
+        with patch.object(notifier, "AsyncSessionLocal", self.sessions):
+            await notifier.check_and_send_shield_alerts(bot)
+        bot.send_message.assert_not_awaited()
+
+    async def test_vk_only_character_never_gets_telegram_alert(self):
+        from unittest.mock import AsyncMock, patch
+        from services import shield_notifier as notifier
+        from services.chat_onboarding import create_from_chat
+        from database.models import UserBase
+        from datetime import datetime, timedelta
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "vk", 666)
+            vk_base = await db.get(UserBase, -666)
+            vk_base.shield_until = datetime.utcnow() + timedelta(hours=6, seconds=-20)
+        bot = AsyncMock()
+        with patch.object(notifier, "AsyncSessionLocal", self.sessions):
+            await notifier.check_and_send_shield_alerts(bot)
+        bot.send_message.assert_awaited_once()
+        self.assertEqual(bot.send_message.await_args.kwargs["chat_id"], 12345)
+
+
 if __name__ == "__main__":
     unittest.main()

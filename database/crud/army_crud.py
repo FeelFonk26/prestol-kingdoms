@@ -23,7 +23,7 @@ async def lock_army_player(session, user):
 TROOP_PRICES = {
     "infantry": {"cost": 20, "name": "Infantry ⚔️", "power": 5},
     "archer": {"cost": 50, "name": "Archers 🏹", "power": 12},
-    "siege": {"cost": 250, "name": "Siege Catapults 🛡️", "power": 50},
+    "siege": {"cost": 250, "name": "Осадные катапульты 🛡️", "power": 50},
 }
 
 async def train_troops(session: AsyncSession, user: User, troop_type: str, amount: int, *, commit: bool = True) -> tuple[bool, str]:

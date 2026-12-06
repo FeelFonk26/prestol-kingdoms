@@ -27,6 +27,14 @@ from core.config import settings
 from core.logger import logger
 
 
+class VKAPIError(RuntimeError):
+    """Safe VK error: numeric code and method only, never API response or token."""
+    def __init__(self, method: str, code: int):
+        self.method = method
+        self.code = code if type(code) is int else -1
+        super().__init__(f"VK API {method} failed with code {self.code}")
+
+
 async def vk_call(http, method, **params):
     async with http.post("https://api.vk.com/method/" + method, data={
         **params, "access_token": settings.VK_COMMUNITY_TOKEN, "v": "5.199"
@@ -34,7 +42,7 @@ async def vk_call(http, method, **params):
         response.raise_for_status()
         result = await response.json()
         if "error" in result:
-            raise RuntimeError("VK API error " + str(result["error"].get("error_code")))
+            raise VKAPIError(method, result["error"].get("error_code"))
         return result["response"]
 
 
@@ -81,12 +89,10 @@ def _text_button(label, *, color="primary", payload=None):
 
 
 def _url_button(label, url, *, color=None):
-    button = {"action": {"type": "open_link", "label": label, "link": url}}
-    # VK clients may apply the positive color to open_link, but clients
-    # differ; it remains a direct Mini App link regardless of styling.
-    if color is not None:
-        button["color"] = color
-    return button
+    # VK's open_link action does not support button.color. Sending color
+    # can reject the WHOLE keyboard in messages.send (error 911).
+    # Keep a direct Mini App link instead of faking a green text button.
+    return {"action": {"type": "open_link", "label": label, "link": url}}
 
 
 def _keyboard(*rows, inline=True):
@@ -178,10 +184,28 @@ def verified_vk_action_id(uid: int, message: dict) -> str:
 
 
 async def _send_vk(http, uid, message, text, keyboard):
-    await vk_call(
-        http, "messages.send", peer_id=uid,
-        random_id=reply_random_id(uid, message), message=text, keyboard=keyboard
-    )
+    try:
+        await vk_call(
+            http, "messages.send", peer_id=uid,
+            random_id=reply_random_id(uid, message), message=text, keyboard=keyboard
+        )
+    except VKAPIError as exc:
+        # Keep diagnostics actionable and safe for journal sharing: never
+        # include VK error object, request params, message contents, tokens,
+        # user IDs or URL-embedded secrets.
+        logger.warning("VK messages.send failed: code=%d", exc.code)
+        if exc.code != 911:
+            raise
+        # Fail soft if VK rejects a newly rolled-out keyboard format. A
+        # minimal ordinary keyboard is known-safe and lets the player reopen
+        # the menu without losing access or creating a second character.
+        fallback = _keyboard(_text_button(VK_MENU), inline=False)
+        await vk_call(
+            http, "messages.send", peer_id=uid,
+            random_id=reply_random_id(uid, message),
+            message="⚠️ Основное меню обновляется. Нажми «Главное меню».",
+            keyboard=fallback,
+        )
 
 
 async def notify_telegram_owner(http, source_id: int, target_id: int,
@@ -621,7 +645,12 @@ async def run_vk_bot():
                             try:
                                 await handle_message(http, update["object"]["message"])
                             except Exception as exc:
-                                logger.warning("VK message processing failed: %s", type(exc).__name__)
+                                if isinstance(exc, VKAPIError):
+                                    logger.warning("VK message processing failed: method=%s code=%d",
+                                                   exc.method, exc.code)
+                                else:
+                                    logger.warning("VK message processing failed: %s",
+                                                   type(exc).__name__)
             except Exception as exc:
                 logger.warning("VK polling failed: %s", type(exc).__name__)
                 await asyncio.sleep(5)

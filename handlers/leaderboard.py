@@ -10,9 +10,9 @@ from keyboards.inline import leaderboard_menu_keyboard
 router = Router(name="leaderboard")
 
 LEADERBOARD_MAIN = (
-    "🏆 **PIKO REALM LEADERBOARDS** 🌟\n"
+    "🏆 **РЕЙТИНГ КОРОЛЕВСТВ** 🌟\n"
     "━━━━━━━━━━━━━━━━━━━━━\n"
-    "Select a ranking category below to view the most legendary emperors in the realm!"
+    "Выбери категорию рейтинга:"
 )
 
 @router.message(Command("top"))
@@ -49,7 +49,7 @@ async def safe_edit(call: CallbackQuery, text: str, reply_markup=None):
 async def cb_lb_richest(call: CallbackQuery, session: AsyncSession):
     richest = await get_top_richest(session, limit=10)
     lines = [
-        "💰 **TOP RICHEST EMPIRES** 🪙",
+        "💰 **БОГАТЕЙШИЕ КОРОЛЕВСТВА** 🪙",
         "━━━━━━━━━━━━━━━━━━━━━"
     ]
     medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
@@ -62,7 +62,7 @@ async def cb_lb_richest(call: CallbackQuery, session: AsyncSession):
         lines.append(f"{medal} {name_str} — `{user.gold_coins:,}` 🪙 | `{user.diamonds}` 💎")
 
     lines.append("━━━━━━━━━━━━━━━━━━━━━")
-    lines.append("💡 *VIP Emperors shine with glowing Royal Distinction & priority!*")
+    lines.append("💡 *VIP-игроки выделяются в рейтинге.*")
     await safe_edit(call, "\n".join(lines), reply_markup=leaderboard_menu_keyboard())
     await call.answer()
 
@@ -70,22 +70,22 @@ async def cb_lb_richest(call: CallbackQuery, session: AsyncSession):
 async def cb_lb_bases(call: CallbackQuery, session: AsyncSession):
     bases = await get_top_bases(session, limit=10)
     lines = [
-        "🏰 **STRONGEST FORTRESSES** 🛡️",
+        "🏰 **СИЛЬНЕЙШИЕ КРЕПОСТИ** 🛡️",
         "━━━━━━━━━━━━━━━━━━━━━"
     ]
     medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
     for idx, base in enumerate(bases):
-        owner_name = base.user.full_name if base.user else "Unknown"
+        owner_name = base.user.full_name if base.user else "Неизвестный игрок"
         is_vip = base.user.is_vip if base.user else False
         medal = medals[idx] if idx < len(medals) else f"{idx + 1}."
         if is_vip:
             name_str = f"✨👑 [VIP] **{owner_name}** 👑✨"
         else:
             name_str = f"**{owner_name}**"
-        lines.append(f"{medal} {name_str} — `HQ Lv.{base.hq_level}` | Defense: `{base.defense_power}` 🛡️")
+        lines.append(f"{medal} {name_str} — `Цитадель ур. {base.hq_level}` | Оборона: `{base.defense_power}` 🛡️")
 
     lines.append("━━━━━━━━━━━━━━━━━━━━━")
-    lines.append("💡 *VIP Emperors shine with glowing Royal Distinction & priority!*")
+    lines.append("💡 *VIP-игроки выделяются в рейтинге.*")
     await safe_edit(call, "\n".join(lines), reply_markup=leaderboard_menu_keyboard())
     await call.answer()
 
@@ -93,21 +93,21 @@ async def cb_lb_bases(call: CallbackQuery, session: AsyncSession):
 async def cb_lb_armies(call: CallbackQuery, session: AsyncSession):
     armies = await get_top_armies(session, limit=10)
     lines = [
-        "⚔️ **MIGHTIEST GENERALS & ARMIES** 💥",
+        "⚔️ **СИЛЬНЕЙШИЕ АРМИИ** 💥",
         "━━━━━━━━━━━━━━━━━━━━━"
     ]
     medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
     for idx, army in enumerate(armies):
-        owner_name = army.user.full_name if army.user else "Unknown"
+        owner_name = army.user.full_name if army.user else "Неизвестный игрок"
         is_vip = army.user.is_vip if army.user else False
         medal = medals[idx] if idx < len(medals) else f"{idx + 1}."
         if is_vip:
             name_str = f"✨👑 [VIP] **{owner_name}** 👑✨"
         else:
             name_str = f"**{owner_name}**"
-        lines.append(f"{medal} {name_str} — `{army.total_attack_power}` ATK | `{army.total_troops}` troops")
+        lines.append(f"{medal} {name_str} — `{army.total_attack_power}` силы атаки | `{army.total_troops}` воинов")
 
     lines.append("━━━━━━━━━━━━━━━━━━━━━")
-    lines.append("💡 *VIP Emperors shine with glowing Royal Distinction & priority!*")
+    lines.append("💡 *VIP-игроки выделяются в рейтинге.*")
     await safe_edit(call, "\n".join(lines), reply_markup=leaderboard_menu_keyboard())
     await call.answer()

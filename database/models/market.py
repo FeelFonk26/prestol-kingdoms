@@ -20,3 +20,18 @@ class MarketItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     seller: Mapped["User"] = relationship("User", back_populates="market_items")
+
+
+class OwnedItem(Base):
+    __tablename__ = "owned_items"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.telegram_id"), index=True)
+    item_type: Mapped[str] = mapped_column(String(50))
+    grant_key: Mapped[str] = mapped_column(String(128), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class MarketEscrow(Base):
+    __tablename__ = "market_escrow"
+    listing_id: Mapped[int] = mapped_column(ForeignKey("market_items.id"), primary_key=True)
+    item_id: Mapped[str] = mapped_column(ForeignKey("owned_items.id"), unique=True)

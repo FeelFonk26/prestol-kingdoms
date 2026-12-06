@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ПРЕСТОЛ | Война королевств</title>
+<link rel="stylesheet" href="style.css">
+<style>
+[hidden]{display:none!important}
+#link-code{display:block;padding:10px;margin-top:8px;font-size:12px;background:rgba(255,255,255,.15);border-radius:8px}
+#auth-panel{max-width:600px;width:100%;margin:0 auto;padding:18px!important;box-sizing:border-box}
+#auth-panel .btn{max-width:100%;width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;margin:8px 0}
+#chat-entry{overflow-wrap:anywhere}
+.top-header{min-width:0;gap:8px;box-sizing:border-box}
+.top-header .user-meta{min-width:0;overflow:hidden}
+.top-header .currency-group{min-width:0;flex-shrink:1;gap:5px}
+.top-header .currency-chip{min-width:0}
+#game-nav{overflow-x:auto;white-space:nowrap}
+#game-nav .nav-btn{min-width:64px;padding:9px 5px;font-size:12px}
+@media(max-width:430px){.top-header{padding:10px!important}.currency-chip{font-size:12px!important}.user-meta{font-size:14px!important}#auth-panel{padding:14px!important}}
+#auth-panel {padding:18px 15px!important;display:flex;flex-direction:column;gap:16px}
+#auth-panel .entry-hero {border-radius:24px;padding:24px 20px;color:#fff;background:linear-gradient(140deg,#111e39,#2b3167 62%,#704c27);box-shadow:0 14px 25px rgba(18,33,65,.25);text-align:center}
+.entry-emblem{font-size:40px;line-height:1.1;display:block;margin-bottom:8px}
+.entry-hero h1{font-size:22px;margin:0;font-weight:800;letter-spacing:.03em;color:white}
+.entry-hero p{font-size:13px;color:#e6e9f9;margin:8px 0 0}
+#auth-panel .entry-card {background:#fff;border-radius:22px;padding:18px 15px;box-shadow:0 8px 25px rgba(27,42,81,.08)}
+#auth-panel .entry-card p{line-height:1.48}
+#auth-panel #status {background:#eef1fa;border-radius:14px;padding:12px 14px;font-size:14px;color:#243259;line-height:1.5}
+#auth-panel #auth-error {background:#fff2ea;border:1px solid #efc39f;border-radius:18px;padding:16px;color:#553520}
+#auth-panel #auth-error p{margin:8px 0}
+#auth-panel .entry-card .btn{margin:10px 0}
+@media(max-width:430px){#auth-panel{padding:12px!important}.entry-hero h1{font-size:19px}}
+/* The browser's built-in [hidden] rule loses to authored flex/grid display. */
+[hidden] { display: none !important; }
+#game-toolbar { padding: 10px 16px; background: #eef1fa; border-bottom: 1px solid #dce2ee; }
+#game-status { margin: 0 0 8px; color: #273653; font-size: 13px; line-height: 1.45; }
+#account-details { background: #fff; border-radius: 12px; padding: 9px 12px; border: 1px solid #dce2ee; }
+#account-details summary { cursor: pointer; font-size: 14px; font-weight: 700; color: #273653; }
+#account-details .account-body { padding-top: 10px; }
+#account-details .account-body > * { margin-top: 8px; }
+
+.top-header .profile-chip{display:flex;align-items:center;gap:7px;background:#fff;border-radius:18px;padding:8px 10px;min-width:0;flex:1;border:1px solid #e0e4ef;color:#273653;font-weight:700;cursor:pointer}
+.profile-chip #user-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profile-icon{background:#e9e5fa;border-radius:10px;padding:5px;flex:none}
+#game-toolbar{padding:8px 16px}
+#game-status:empty{display:none}
+#account-details{border-radius:18px;padding:12px 14px}
+#account-details summary{list-style:none;display:flex;align-items:center;justify-content:space-between}
+#account-details summary::-webkit-details-marker{display:none}
+#account-details summary::after{content:"⌄"}
+#account-details[open] summary::after{content:"⌃"}
+.platform-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #edf0f6;font-size:14px}
+.platform-logo{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#229ed9;color:white;flex:none}
+.platform-logo.vk{background:#0077ff}
+.platform-state{margin-left:auto;font-size:12px;color:#64748b}
+.platform-state.linked{color:#087f5b;font-weight:700}
+.account-hint{font-size:12px;color:#64748b;background:#f3f4f8;padding:10px;border-radius:12px}
+#game-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;white-space:normal;gap:2px;padding:6px;box-sizing:border-box}
+#game-nav .nav-btn{min-width:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:7px 0;font-size:11px;white-space:nowrap}
+#game-nav .nav-icon{font-size:21px;line-height:1.2}
+#game-nav .nav-label{font-size:clamp(9px,2.7vw,12px)}
+#main-content{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+
+.top-header .profile-chip{border-radius:32px;padding:5px 8px;gap:6px}
+.profile-avatar{position:relative;width:38px;height:38px;flex:none;border-radius:50%;background:#eee8fc;display:grid;place-items:center;overflow:hidden}
+.profile-avatar img{width:100%;height:100%;object-fit:cover}
+.profile-meta{min-width:0;text-align:left;display:flex;flex-direction:column;gap:3px}
+.profile-name-row{display:flex;align-items:center;gap:4px;min-width:0}
+#user-name{font-size:13px}
+#free-badge,#vip-badge{font-size:9px;background:#eef1f6;border-radius:10px;padding:3px 5px;flex:none}
+#vip-badge{background:#ffedb5;color:#885600}
+#empire-rank{font-size:11px;color:#64748b;white-space:nowrap}
+.currency-chip .clay-currency-icon{width:23px;height:23px;object-fit:contain}
+.gold-chip{color:#b97508;font-weight:800}.diamond-chip{color:#087ba7;font-weight:800}
+#game-status:not(:empty){position:fixed;z-index:9999;top:24%;left:50%;transform:translateX(-50%);width:max-content;max-width:76vw;background:#192133;color:white;border:1px solid #465065;border-radius:32px;padding:16px 20px;text-align:center;font-weight:800;box-shadow:0 12px 30px #0004;pointer-events:none}
+#account-details:not([open]){display:none}
+#game-toolbar:has(#account-details:not([open])){padding:0;border:0}
+.quick-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px 16px}.quick-actions button{border:0;border-radius:22px;background:white;box-shadow:0 5px 14px #27365312;padding:12px 3px;display:flex;flex-direction:column;align-items:center;gap:4px;color:#202938;font:inherit}.quick-actions img{width:42px;height:42px;object-fit:contain}.quick-actions strong{font-size:12px}.quick-actions small{font-size:10px;color:#9a6900}.quick-actions button:disabled{opacity:.7}#quick-guide-panel{margin:8px 16px;padding:12px;background:white;border-radius:18px}
+/* Piko visual language: compact profile, clay icons, floating controls. */
+.top-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.top-header .profile-chip{background:transparent;border:0;box-shadow:none;padding:3px 0;flex:1 1 48%;max-width:52%;min-width:0;border-radius:0}
+.profile-avatar{width:42px;height:42px;border:2px solid #fff;box-shadow:0 2px 9px #23304a30;overflow:visible}
+.profile-avatar img{border-radius:50%}
+.profile-avatar::after{content:"";position:absolute;right:-1px;bottom:0;width:10px;height:10px;border:2px solid #fff;border-radius:50%;background:#22c55e}
+.profile-meta{overflow:hidden}
+.profile-name-row{min-width:0;max-width:100%}
+.profile-name-row #user-name{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:850}
+#empire-rank{overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:10px}
+#free-badge,#vip-badge{font-size:9px;font-weight:850;padding:3px 6px}
+.top-header .currency-group{flex:0 1 auto;gap:5px;justify-content:flex-end}
+.top-header .currency-chip{display:inline-flex;align-items:center;gap:2px;background:#fff;border-radius:22px;padding:5px 7px;box-shadow:0 2px 9px #23304a12;font-size:13px;white-space:nowrap}
+.currency-chip .clay-currency-icon{width:25px;height:25px;flex:none}
+#game-toolbar{background:transparent;border:0;padding:0}
+#account-details[open]{margin:6px 12px 12px;border:1px solid #e4e7f0;box-shadow:0 8px 22px #27365312}
+#game-status:not(:empty){position:fixed;z-index:9999;top:clamp(70px,21vh,180px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(84vw,390px);box-sizing:border-box;border:0;border-radius:24px;padding:14px 18px;background:#1b2433;color:#fff;font-size:14px;line-height:1.4;text-align:center;font-weight:800;box-shadow:0 12px 32px #10182755;pointer-events:none}
+.quick-actions{padding:10px 12px;gap:8px}
+.quick-actions button{min-width:0;padding:11px 4px;border-radius:19px;border:1px solid #edf0f6}
+.quick-actions button img{width:48px;height:48px}
+.quick-actions button strong{font-size:11px;line-height:1.15}
+.quick-actions button small{font-size:10px;line-height:1.2}
+#game-nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(9px + env(safe-area-inset-bottom,0px));width:calc(100% - 22px);max-width:540px;border-radius:24px;background:#fff;box-shadow:0 9px 28px #1d2d4b30;padding:7px 5px;z-index:50}
+#game-nav .nav-btn{border-radius:17px;gap:2px;padding:4px 0}
+#game-nav .nav-icon{display:grid;place-items:center;width:38px;height:37px}
+#game-nav .nav-icon img{width:38px;height:37px;object-fit:contain}
+#game-nav .nav-label{font-size:10px;font-weight:750}
+#main-content{padding-bottom:calc(115px + env(safe-area-inset-bottom,0px))}
+@media(max-width:375px){.top-header .currency-chip{font-size:11px;padding:4px}.currency-chip .clay-currency-icon{width:20px;height:20px}.profile-avatar{width:34px;height:34px}.quick-actions button img{width:39px;height:39px}#game-nav .nav-icon img{width:32px;height:32px}}
+
+#wheel-overlay,#streak-overlay{position:fixed;inset:0;z-index:120;background:#111827c9;display:grid;place-items:center;padding:15px}
+.wheel-dialog,.streak-dialog{position:relative;width:min(100%,420px);max-height:90vh;overflow-y:auto;background:#fff;border-radius:25px;padding:18px 14px 22px;text-align:center;box-shadow:0 20px 70px #0007}
+.wheel-dialog h2,.streak-dialog h2{margin:2px 0 5px;color:#17243d;font-size:21px}
+.wheel-dialog p,.streak-dialog p{font-size:13px;color:#5c6475}
+.wheel-close,.streak-close{position:absolute;top:8px;right:10px;border:0;border-radius:50%;background:#eef1f7;font-size:22px;width:34px;height:34px}
+.wheel-viewport{position:relative;width:min(70vw,290px);height:min(70vw,290px);margin:14px auto}
+#wheel-canvas{width:100%;height:100%;display:block;transition:transform 4.2s cubic-bezier(.12,.75,.13,1);border-radius:50%;box-shadow:0 6px 20px #0003}
+.wheel-pointer{position:absolute;top:-12px;left:50%;transform:translateX(-50%);z-index:2;color:#d49413;font-size:31px;text-shadow:0 2px 2px #fff}
+.wheel-controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.wheel-controls button{flex:1;min-width:120px}
+.streak-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}
+.streak-day{border-radius:14px;padding:10px 3px;background:#f1f4fa;border:1px solid #e2e6ee;font-size:11px;color:#1d2b42}
+.streak-day strong{display:block;font-size:13px;margin-bottom:5px}
+.streak-day.active{background:#fff1c5;border:2px solid #e9aa22}
+.streak-day:last-child{grid-column:span 3;background:#fff4d9}
+#streak-claim{width:100%;min-height:48px;box-sizing:border-box}
+#streak-claim:disabled{
+  background:#e9edf4!important;color:#64748b!important;text-shadow:none!important;
+  border:1px solid #dce1e8!important;box-shadow:none!important;
+  cursor:not-allowed;opacity:1;pointer-events:none;
+}
+#streak-status{min-height:44px;line-height:1.35;color:#555f70;padding:0 6px}
+.streak-day.active{border-color:#e3a926}
+
+#wheel-result{font-weight:800;color:#193a58;min-height:20px}
+
+/* Responsive game modals: no clipped labels or screen-centred notices. */
+#game-status:not(:empty){
+  top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
+  width:max-content;max-width:min(92vw,390px);box-sizing:border-box;
+  border-radius:17px;padding:11px 15px;font-size:13px;line-height:1.4;
+  text-align:center;box-shadow:0 5px 18px #0f172a42;
+  animation:prestol-notice-in .18s ease-out;
+}
+@keyframes prestol-notice-in{from{opacity:0;transform:translate(-50%,-9px)}to{opacity:1;transform:translate(-50%,0)}}
+.wheel-dialog,.streak-dialog{box-sizing:border-box;width:min(100%,430px);padding:20px 15px 18px}
+.wheel-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
+.wheel-controls .btn{box-sizing:border-box;min-width:0;width:100%;min-height:51px;
+  display:flex;justify-content:center;align-items:center;gap:6px;
+  padding:10px 8px;line-height:1.2;font-size:clamp(12px,3.3vw,15px);
+  white-space:normal;overflow-wrap:anywhere;text-align:center}
+.wheel-controls .btn span:first-child{flex:none}
+#wheel-overlay .wheel-viewport{width:min(68vw,290px);height:min(68vw,290px)}
+@media(max-width:430px){
+  .wheel-controls{grid-template-columns:1fr;gap:8px}
+  .wheel-controls .btn{font-size:15px;min-height:48px;padding:10px 14px}
+  #wheel-overlay .wheel-viewport{width:min(67vw,265px);height:min(67vw,265px);margin:10px auto}
+}
+@media(max-height:650px){#wheel-overlay .wheel-viewport{width:min(52vw,215px);height:min(52vw,215px)}}
+#guide-overlay{position:fixed;inset:0;z-index:140;display:grid;place-items:center;
+  background:#111827b8;padding:14px;box-sizing:border-box}
+.guide-dialog{display:flex;flex-direction:column;box-sizing:border-box;
+  width:min(100%,460px);max-height:min(90dvh,780px);overflow:hidden;background:#fff;
+  border-radius:27px;padding:18px 18px 19px;box-shadow:0 20px 65px #11182755}
+.guide-header{display:flex;align-items:center;gap:12px;margin:0 0 15px;min-width:0}
+.guide-header>img{width:49px;height:49px;object-fit:contain;flex:none}
+.guide-header-copy{flex:1;min-width:0;text-align:left}
+.guide-header h2{font-size:19px;font-weight:850;line-height:1.2;color:#1d293d;margin:0 0 4px}
+.guide-header p{font-size:12px;color:#596579;line-height:1.3;margin:0}
+.guide-close{border:1px solid #e3e7ed;flex:none;width:36px;height:36px;border-radius:50%;
+  display:grid;place-items:center;background:#f4f6f9;color:#69778c;font-size:22px;cursor:pointer}
+.guide-scroll{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1;padding:1px 3px 5px}
+.guide-decree{display:flex;gap:12px;padding:16px 13px;margin-bottom:12px;
+  border:1px solid #efd36e;border-radius:23px;background:linear-gradient(135deg,#fffdf2,#fff1bd)}
+.guide-decree .guide-emblem{font-size:27px;flex:none}
+.guide-decree h3{font-size:16px;line-height:1.25;margin:2px 0 7px;color:#855014}
+.guide-decree p{font-size:13px;line-height:1.55;color:#8a541d;margin:0}
+.guide-feature{display:flex;align-items:flex-start;gap:12px;margin:10px 0;padding:13px 11px;
+  border:1px solid #e0e4eb;border-radius:21px;background:#fff;box-shadow:0 3px 8px #1829430a}
+.guide-feature img{width:54px;height:54px;object-fit:contain;flex:none}
+.guide-feature h3{font-size:15px;line-height:1.25;color:#203047;margin:2px 0 5px}
+.guide-feature p{font-size:12px;line-height:1.48;color:#58677a;margin:0}
+#guide-continue{width:100%;box-sizing:border-box;min-height:48px;flex:none;margin-top:12px;
+  white-space:normal;font-size:16px;line-height:1.25}
+
+</style>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://unpkg.com/@vkontakte/vk-bridge@2.15.10/dist/browser.min.js"></script>
+<script src="platform-auth.js" defer></script><script src="shared-game.js" defer></script>
+</head><body>
+<div class="app-container" id="app-container" style="display:flex">
+<header class="top-header"><button type="button" class="profile-chip" id="profile-toggle" aria-controls="account-details" aria-expanded="false"><span class="profile-avatar"><img id="user-avatar-img" alt="Аватар" style="display:none"><span id="user-avatar">👑</span></span><span class="profile-meta"><span class="profile-name-row"><span id="user-name">ПРЕСТОЛ</span><span id="free-badge" title="Бесплатный аккаунт" aria-label="Бесплатный аккаунт">FREE</span><span id="vip-badge" style="display:none">VIP</span></span><span id="empire-rank"></span></span></button>
+<div class="currency-group"><span class="currency-chip gold-chip"><img src="assets/coin.png" class="clay-currency-icon" alt="Золото"> <span id="gold-val">—</span></span><span class="currency-chip diamond-chip"><img src="assets/diamond.png" class="clay-currency-icon" alt="Алмазы"> <span id="diamond-val">—</span></span></div></header>
+<section id="auth-panel">
+<div class="entry-hero">
+  <span class="entry-emblem" aria-hidden="true">👑</span>
+  <h1>ПРЕСТОЛ</h1>
+  <p>Война королевств · Один герой в Telegram и ВКонтакте</p>
+</div>
+<p id="status" role="status" aria-live="polite">Проверяем персонажа…</p>
+<div id="auth-error" hidden>
+  <strong>🔒 Не удалось подтвердить вход</strong>
+  <p>Твой персонаж никуда не пропал. Закрой это окно и открой игру заново через кнопку «Играть» в боте. Не создавай второго героя.</p>
+  <button class="btn btn-secondary" id="retry-auth" type="button">🔄 Проверить вход повторно</button>
+  <button class="btn btn-secondary" id="close-stale" type="button" hidden>🚪 Закрыть приложение и вернуться в бот</button>
+</div>
+<div id="chat-entry" class="entry-card" hidden>
+  <p>👑 <strong>ПРЕСТОЛ | Война королевств</strong></p>
+  <p>Новый игрок? Создай своего героя. Уже играешь в другом приложении? Привяжи аккаунт, чтобы сохранить прогресс.</p>
+  <div id="entry-choices">
+    <button class="btn btn-gold" id="start-registration" type="button">⚔️ Создать персонажа</button>
+    <button class="btn btn-secondary" id="existing-character" type="button">🔗 У меня уже есть персонаж</button>
+  </div>
+  <div id="registration-form" hidden>
+    <label for="character-name">Как зовут твоего героя?</label>
+    <input id="character-name" name="character-name" type="text" minlength="2" maxlength="24"
+      autocomplete="off" autocapitalize="words" placeholder="Имя персонажа" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px">
+    <p>Если персонаж уже существует в Telegram или ВКонтакте, не создавай нового — сначала привяжи аккаунт.</p>
+    <button class="btn btn-gold" id="registration-preview" type="button">Продолжить</button>
+    <p id="registration-confirm-text" hidden role="status"></p>
+    <button class="btn btn-gold" id="registration-confirm" type="button" hidden>✅ Создать этого героя</button>
+    <button class="btn btn-secondary" id="registration-cancel" type="button">↩️ Назад</button>
+  </div>
+  <p id="chat-guidance" hidden>ВКонтакте: сообщество «ПРЕСТОЛ» → Сообщения → Начать. Telegram: @PrestolKingdomsBot → /start.</p>
+  <a class="btn btn-gold" id="chat-link" href="https://t.me/PrestolKingdomsBot" rel="noopener" target="_blank" hidden>📲 Открыть сообщения бота</a>
+  <button class="btn btn-secondary" id="retry-entry" type="button">🔄 Я создал или привязал — проверить вход</button>
+</div>
+<button class="btn btn-gold" id="login" hidden>Войти</button>
+</section>
+<section id="game-toolbar" hidden aria-label="Аккаунт и уведомления">
+  <p id="game-status" role="status" aria-live="polite"></p>
+  <details id="account-details">
+    <summary>👤 Мой аккаунт и привязка</summary>
+    <div class="account-body">
+      <div id="connected-platforms" hidden role="status" aria-live="polite"><div class="platform-row"><span class="platform-logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3 3 10l6 3 3 7 9-17Zm-11 10 7-6-5 8-2-2Z"/></svg></span><strong>Telegram</strong><span class="platform-state" id="telegram-link-state"></span></div><div class="platform-row"><span class="platform-logo vk" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7h3c.4 4 2 6 4 7V7h3v4c2-.3 3.5-2.4 4-4h3c-.5 2.5-2 4.4-4 5.5 2 1 4 3 5 5.5h-3.5c-1-2-2.5-3.3-4.5-3.5V18h-1C6 18 3 13 3 7Z"/></svg></span><strong>ВКонтакте</strong><span class="platform-state" id="vk-link-state"></span></div><p class="account-hint">Единый персонаж и игровой прогресс</p></div>
+      <button class="btn btn-secondary" id="create" hidden disabled>🔗 Привязать другую платформу</button>
+      <output id="link-code" hidden style="overflow-wrap:anywhere;user-select:all;white-space:normal"></output>
+      <a class="btn btn-gold" id="open-link" hidden rel="noopener noreferrer" target="_blank">📲 Подтвердить в Telegram</a>
+      <button id="copy-link" class="btn btn-secondary" hidden>📋 Скопировать код для ВК</button>
+    </div>
+  </details>
+</section>
+<section id="quick-actions" hidden class="quick-actions"><button id="quick-daily" type="button"><img src="assets/streak.png" alt=""><strong>Бонус дня</strong><small id="quick-daily-status">Проверяем…</small></button><button id="quick-wheel" type="button"><img src="assets/wheel.png" alt=""><strong>Колесо фортуны</strong><small id="quick-wheel-status">Бесплатный шанс</small></button><button id="quick-guide" type="button"><img src="assets/scroll.png" alt=""><strong>Как играть</strong><small>Руководство</small></button></section><section id="guide-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="guide-title">
+<div class="guide-dialog">
+<header class="guide-header">
+<img src="assets/scroll.png" alt="">
+<div class="guide-header-copy"><h2 id="guide-title">Справочник королевства</h2><p>Тактика, развитие и секреты империи</p></div>
+<button id="guide-close" type="button" class="guide-close" aria-label="Закрыть справочник">×</button>
+</header>
+<div class="guide-scroll" id="guide-scroll">
+<article class="guide-decree"><span class="guide-emblem" aria-hidden="true">👑</span><div>
+<h3>Указ императора: побеждай и властвуй!</h3>
+<p>Копи золото 🪙 и алмазы 💎, командуй армией, защищай крепость, побеждай соперников и поднимайся в рейтинге королевств.</p>
+</div></article>
+<article class="guide-feature"><img src="assets/castle.png" alt=""><div><h3>1. Крепость и золотая шахта</h3><p>Улучшай главное здание и добычу золота. Укрепляй стены и оборону, чтобы защищать свои ресурсы от набегов.</p></div></article>
+<article class="guide-feature"><img src="assets/hq_palace.png" alt=""><div><h3>2. Казармы и войска</h3><p>Обучай пехотинцев, лучников и осадные отряды. Сильная армия помогает отбиваться от нападений и побеждать в рейдах.</p></div></article>
+<article class="guide-feature"><img src="assets/swords.png" alt=""><div><h3>3. Рейды и битвы</h3><p>Выбирай соперника, оценивай его оборону и нападай, расходуя боевые рога. Проверяй результат сражения в истории рейдов.</p></div></article>
+<article class="guide-feature"><img src="assets/market_stall.png" alt=""><div><h3>4. Рынок и торговля</h3><p>Покупай и продавай доступные предметы за золото. Проверяй цену и собственные запасы перед сделкой.</p></div></article>
+<article class="guide-feature"><img src="assets/streak.png" alt=""><div><h3>5. Ежедневные награды</h3><p>Забирай подарок каждые 24 часа и проходи семидневную серию. Колесо фортуны даёт один бесплатный шанс в сутки.</p></div></article>
+<article class="guide-feature"><img src="assets/scroll.png" alt=""><div><h3>6. Один герой в Telegram и ВК</h3><p>Открой профиль, выбери привязку второй платформы и подтверди её в личных сообщениях бота. После привязки прогресс общий.</p></div></article>
+</div>
+<button id="guide-continue" class="btn btn-gold" type="button">⚔️ Вернуться в королевство</button>
+</div></section><section id="streak-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="streak-title"><div class="streak-dialog"><button class="streak-close" id="streak-close" aria-label="Закрыть награды" type="button">×</button><h2 id="streak-title">🎁 Семь дней наград</h2><p>Забирай награду каждый день. На седьмой день получишь королевский щит!</p><div class="streak-grid" id="streak-grid"></div><p id="streak-status" role="status"></p><button class="btn btn-gold" id="streak-claim" type="button">Забрать награду</button></div></section><section id="wheel-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="wheel-title"><div class="wheel-dialog"><button id="wheel-close" class="wheel-close" aria-label="Закрыть колесо" type="button">×</button><h2 id="wheel-title">🎡 Колесо фортуны</h2><p>Один бесплатный шанс каждые 24 часа. Дополнительный за 5 💎.</p><div class="wheel-viewport"><span class="wheel-pointer" aria-hidden="true">▼</span><canvas id="wheel-canvas" width="600" height="600" aria-label="Восемь призов колеса фортуны"></canvas></div><p id="wheel-result" role="status"></p><div class="wheel-controls"><button class="btn btn-gold" id="wheel-free" type="button"><span aria-hidden="true">🎁</span><span id="wheel-free-label">Крутить бесплатно</span></button><button class="btn btn-secondary" id="wheel-paid" type="button"><span aria-hidden="true">💎</span><span>Крутить за 5</span></button></div></div></section><main id="main-content" class="main-content" hidden></main>
+<nav class="bottom-nav" id="game-nav" hidden><button class="nav-btn active" data-tab="tab-base"><span class="nav-icon" aria-hidden="true"><img src="assets/castle.png" alt=""></span><span class="nav-label">Крепость</span></button><button class="nav-btn" data-tab="tab-army"><span class="nav-icon" aria-hidden="true"><img src="assets/hq_palace.png" alt=""></span><span class="nav-label">Казармы</span></button><button class="nav-btn" data-tab="tab-rewards"><span class="nav-icon" aria-hidden="true"><img src="assets/streak.png" alt=""></span><span class="nav-label">Награды</span></button><button class="nav-btn" data-tab="tab-raids"><span class="nav-icon" aria-hidden="true"><img src="assets/swords.png" alt=""></span><span class="nav-label">Рейды</span></button><button class="nav-btn" data-tab="tab-market"><span class="nav-icon" aria-hidden="true"><img src="assets/market_stall.png" alt=""></span><span class="nav-label">Рынок</span></button></nav>
+</div></body></html>

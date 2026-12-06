@@ -13,29 +13,63 @@ from middlewares.rate_limit import ThrottlingMiddleware
 from middlewares.auth_check import AuthAndDatabaseMiddleware
 from handlers import register_all_routers
 
-async def start_render_health_server() -> None:
-    port_str = os.environ.get("PORT")
+async def start_render_health_server() -> web.AppRunner | None:
+    if settings.ENABLE_PLATFORM_AUTH and settings.BOT_ONLY:
+        return None
+    port_str = settings.PORT
     if not port_str:
+        if settings.ENABLE_PLATFORM_AUTH:
+            raise RuntimeError('PORT is required when platform authentication is enabled')
         return
 
     try:
         port = int(port_str)
         async def handle_ping(request):
-            return web.Response(text="PikoBot is online and polling! 🚀")
+            return web.Response(text="PRESTOL API online")
 
-        app = web.Application()
+        async def legacy_api_health(request):
+            # Keep the existing /api/health contract when the old API is retired.
+            return web.json_response({"status": "ok", "service": "prestol-api"},
+                                     headers={"Cache-Control": "no-store",
+                                              "X-Prestol-Platform": "shared"})
+
+        app = web.Application(client_max_size=32768)
+        if settings.ENABLE_PLATFORM_AUTH:
+            from services.auth_api import register_auth_routes
+            register_auth_routes(app)
+            from services.game_web import register_game_routes
+            register_game_routes(app)
         app.router.add_get("/", handle_ping)
         app.router.add_get("/health", handle_ping)
+        app.router.add_get("/api/health", legacy_api_health)
 
         runner = web.AppRunner(app)
         await runner.setup()
-        site = web.TCPSite(runner, "0.0.0.0", port)
+        site = web.TCPSite(runner, settings.API_BIND_HOST if settings.ENABLE_PLATFORM_AUTH else "0.0.0.0", port)
         await site.start()
-        logger.info(f"Render Web Service port binding detected & listening on port {port}")
+        logger.info(f"Prestol API listening on port {port}")
+        return runner
     except Exception as e:
+        if "runner" in locals():
+            await runner.cleanup()
+        if settings.ENABLE_PLATFORM_AUTH:
+            raise
         logger.warning(f"Could not bind to Render PORT: {e}")
 
 async def set_default_commands(bot: Bot) -> None:
+    if settings.ENABLE_PLATFORM_AUTH:
+        await bot.set_my_commands([
+            BotCommand(command="start", description="👑 Открыть ПРЕСТОЛ"),
+            BotCommand(command="help", description="📜 Как играть"),
+            BotCommand(command="profile", description="👤 Мой персонаж"),
+            BotCommand(command="base", description="🏰 Крепость"),
+            BotCommand(command="army", description="⚔️ Армия"),
+            BotCommand(command="market", description="🏪 Рынок игроков"),
+            BotCommand(command="daily", description="🎁 Ежедневная награда"),
+            BotCommand(command="top", description="🏆 Рейтинг королевств"),
+            BotCommand(command="vip", description="👑 Привилегии VIP"),
+        ])
+        return
     commands = [
         BotCommand(command="start", description="🏰 Open Main Dashboard"),
         BotCommand(command="profile", description="👤 View Empire Profile & Treasury"),
@@ -54,8 +88,40 @@ async def set_default_commands(bot: Bot) -> None:
 async def main() -> None:
     logger.info("Starting PikoBot initialization...")
 
-    # 1. Initialize Database Schema
-    await init_db()
+    from services.deployment_checks import validate_deployment
+    validate_deployment(settings)
+
+    # Production must NEVER call create_all() against an unverified world:
+    # an accidental wrong DSN could otherwise create tables in the wrong DB.
+    live_world = settings.ENABLE_PLATFORM_AUTH and (
+        settings.ENVIRONMENT.lower() == "production" or settings.BOT_ONLY
+    )
+    if live_world:
+        from core.database import AsyncSessionLocal
+        from services.deployment_checks import (
+            validate_world_connection, validate_world_schema
+        )
+        await validate_world_connection(AsyncSessionLocal, settings.EXPECTED_WORLD_ID)
+        # A missing game table is an incomplete cutover, not a reason to
+        # quietly generate empty wallets or armies in production.
+        await validate_world_schema(AsyncSessionLocal)
+    else:
+        # Only an isolated development or API-only pilot may create tables.
+        await init_db()
+
+    # Bind API routes before exposing a Mini App button in Telegram.
+    # A missing port or static file must never leave the bot pointing at a dead UI.
+    api_runner = await start_render_health_server()
+    if settings.API_ONLY:
+        # Run separately from the already deployed Telegram and VK bot services.
+        # This process must NEVER call getUpdates or VK Long Poll.
+        logger.info("Prestol pilot API-only mode started (no bot polling)")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            if api_runner is not None:
+                await api_runner.cleanup()
+        return
 
     # 2. Setup Bot & Dispatcher
     bot = Bot(
@@ -80,7 +146,7 @@ async def main() -> None:
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
                 type="web_app",
-                text="Play Piko 🎮",
+                text="🎮 Играть",
                 web_app=WebAppInfo(url=settings.MINI_APP_URL)
             )
         )
@@ -94,11 +160,16 @@ async def main() -> None:
     from services.shield_notifier import run_shield_expiration_monitor
     asyncio.create_task(run_shield_expiration_monitor(bot))
 
-    # 7. Start Render Port Binding (Required if deployed as a Render Web Service)
-    await start_render_health_server()
-
-    logger.info("PikoBot is active and polling updates...")
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    logger.info("Prestol bot is active and polling updates...")
+    from services.vk_bot import run_vk_bot
+    vk_task = asyncio.create_task(run_vk_bot())
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        vk_task.cancel()
+        await asyncio.gather(vk_task, return_exceptions=True)
+        if api_runner is not None:
+            await api_runner.cleanup()
 
 if __name__ == "__main__":
     try:

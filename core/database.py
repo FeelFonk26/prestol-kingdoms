@@ -13,10 +13,9 @@ engine = create_async_engine(
     echo=False,
     future=True,
     pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20,
-    pool_recycle=300,
-    pool_timeout=30
+    **({} if settings.DATABASE_URL.startswith('sqlite') else dict(
+        pool_size=10, max_overflow=20, pool_recycle=300, pool_timeout=30
+    ))
 )
 
 AsyncSessionLocal = async_sessionmaker(
@@ -29,7 +28,7 @@ AsyncSessionLocal = async_sessionmaker(
 
 async def init_db() -> None:
     """Initialize database tables."""
-    from database.models import user, base, army, market, battle, group  # Import models to register
+    from database.models import user, base, army, market, battle, group, platform_identity  # Import models to register
     logger.info("Initializing database schema...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

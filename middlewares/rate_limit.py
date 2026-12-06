@@ -1,4 +1,5 @@
 import time
+import html
 from typing import Callable, Dict, Any, Awaitable, Set, List
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery
@@ -54,7 +55,7 @@ class ThrottlingMiddleware(BaseMiddleware):
         if user_id in blocked_flood_users:
             if is_group:
                 if isinstance(event, CallbackQuery):
-                    await event.answer("⚠️ You are flagged for rapid commands! Verify in DM @Piko_Officialbot first.", show_alert=True)
+                    await event.answer("⚠️ Слишком много команд. Пройди проверку в личке @PrestolKingdomsBot.", show_alert=True)
                 return None  # Discard group spam
 
         # 2. Group Anti-Flood Detection (Sliding Window)
@@ -71,26 +72,26 @@ class ThrottlingMiddleware(BaseMiddleware):
                 last_warn = warned_flood_users.get(user_id, 0)
                 if now - last_warn > 30.0:
                     warned_flood_users[user_id] = now
-                    user_mention = event.from_user.full_name or "Commander"
+                    user_mention = html.escape(event.from_user.full_name or "Игрок")
                     warn_text = (
-                        f"🛑 **FLOOD PROTECTION ACTIVE!**\n\n"
-                        f"[{user_mention}](tg://user?id={user_id}), you are sending commands too quickly and triggering Telegram server limits!\n\n"
-                        f"🔒 **Your commands are suspended in this group.**\n"
-                        f"Please verify yourself in private DM to continue using PikoBot."
+                        f"🛑 <b>ВКЛЮЧЕНА ЗАЩИТА ОТ СПАМА</b>\n\n"
+                        f"<a href=\"tg://user?id={user_id}\">{user_mention}</a>, ты слишком часто отправляешь команды.\n\n"
+                        f"🔒 <b>Команды в этом чате временно заблокированы.</b>\n"
+                        f"Пройди проверку в личке @PrestolKingdomsBot, чтобы восстановить доступ."
                     )
                     if isinstance(event, CallbackQuery):
-                        await event.answer("⚠️ Command flood detected! Verify in DM.", show_alert=True)
+                        await event.answer("⚠️ Слишком много команд! Пройди проверку в личке бота.", show_alert=True)
                         if message_obj:
-                            await message_obj.answer(warn_text, reply_markup=flood_warning_keyboard(), parse_mode="Markdown")
+                            await message_obj.answer(warn_text, reply_markup=flood_warning_keyboard(), parse_mode="HTML")
                     elif message_obj:
-                        await message_obj.answer(warn_text, reply_markup=flood_warning_keyboard(), parse_mode="Markdown")
+                        await message_obj.answer(warn_text, reply_markup=flood_warning_keyboard(), parse_mode="HTML")
                 return None
 
         # 3. Standard rapid tap throttle
         last_time = self.user_timestamps.get(user_id, 0)
         if now - last_time < self.rate_limit:
             if isinstance(event, CallbackQuery):
-                await event.answer("⏳ Please slow down! Don't spam.", show_alert=False)
+                await event.answer("⏳ Не нажимай так часто. Подожди немного.", show_alert=False)
             return None
 
         self.user_timestamps[user_id] = now

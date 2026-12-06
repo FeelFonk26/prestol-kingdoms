@@ -4,14 +4,14 @@ def main_reply_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [
-                KeyboardButton(text="🏰 My Base"),
-                KeyboardButton(text="👤 Profile"),
-                KeyboardButton(text="⚔️ Army")
+                KeyboardButton(text="🏰 Замок"),
+                KeyboardButton(text="👤 Профиль"),
+                KeyboardButton(text="⚔️ Армия")
             ],
             [
                 KeyboardButton(text="🏪 Market"),
-                KeyboardButton(text="🎁 Daily"),
-                KeyboardButton(text="🏆 Leaderboard")
+                KeyboardButton(text="🎁 Награда"),
+                KeyboardButton(text="🏆 Рейтинг")
             ]
         ],
         resize_keyboard=True,

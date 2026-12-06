@@ -51,7 +51,8 @@ class LinkedMenuTests(unittest.IsolatedAsyncioTestCase):
 
     def test_telegram_menu_is_real_reply_keyboard_not_inline(self):
         menu = ready_reply_keyboard()
-        self.assertTrue(menu.is_persistent)
+        self.assertFalse(menu.is_persistent)
+        self.assertTrue(menu.one_time_keyboard)
         self.assertTrue(menu.resize_keyboard)
         self.assertIsNone(menu.keyboard[0][0].web_app)
         # Plain chat button is intentional: reply-keyboard web_app has no signed initData.

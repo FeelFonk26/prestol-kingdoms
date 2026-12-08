@@ -94,14 +94,17 @@ async def migrate(credential, expected, *, apply=False):
                 } for item in BETA_GEOGRAPHIC_HUBS])
             else:
                 provinces = (await conn.execute(
-                    select(WorldProvince).order_by(WorldProvince.id)
-                )).scalars().all()
+                    select(
+                        WorldProvince.id, WorldProvince.name,
+                        WorldProvince.center_lat, WorldProvince.center_lon,
+                    ).order_by(WorldProvince.id)
+                )).mappings().all()
                 expected_provinces = {p.id: p for p in BETA_GEOGRAPHIC_HUBS}
                 if len(provinces) != len(expected_provinces) or any(
-                    p.id not in expected_provinces or
-                    p.name != expected_provinces[p.id].name or
-                    abs(p.center_lat - expected_provinces[p.id].lat) > 0.00001 or
-                    abs(p.center_lon - expected_provinces[p.id].lon) > 0.00001
+                    p['id'] not in expected_provinces or
+                    p['name'] != expected_provinces[p['id']].name or
+                    abs(p['center_lat'] - expected_provinces[p['id']].lat) > 0.00001 or
+                    abs(p['center_lon'] - expected_provinces[p['id']].lon) > 0.00001
                     for p in provinces
                 ):
                     raise RuntimeError("BLOCKED: existing province catalog differs")

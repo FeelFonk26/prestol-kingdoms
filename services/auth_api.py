@@ -514,6 +514,45 @@ async def marketplace_overview(request):
                                  headers={"Cache-Control": "no-store"})
 
 
+async def world_overview(request):
+    """Read-only authenticated shared-world atlas, no territory mutations.
+
+    Auth is bound to the canonical game session (Telegram or VK). Province
+    coordinates/owners are read exclusively from PostgreSQL, never the client.
+    """
+    from database.models.world import WorldProvince, WorldKingdom, WorldMembership
+    try:
+        async with AsyncSessionLocal() as db:
+            record = await authenticate_session(db, bearer(request))
+            provinces = (await db.execute(
+                select(WorldProvince).order_by(WorldProvince.id)
+            )).scalars().all()
+            kingdoms = (await db.execute(
+                select(WorldKingdom).order_by(WorldKingdom.id)
+            )).scalars().all()
+            membership = await db.get(WorldMembership, record.account_id)
+            return web.json_response({
+                "region": "eastern_europe",
+                "phase": "geographic_beta",
+                "boundaries_confirmed": False,
+                "ownership_actions_enabled": False,
+                "kingdom_id": membership.kingdom_id if membership else None,
+                "kingdoms": [{
+                    "id": item.id, "name": item.name,
+                    "capital_province_id": item.capital_province_id
+                } for item in kingdoms],
+                "provinces": [{
+                    "id": item.id, "name": item.name,
+                    "lat": item.center_lat, "lon": item.center_lon,
+                    "owner_kingdom_id": item.owner_kingdom_id,
+                    "ownership_revision": item.ownership_revision,
+                } for item in provinces],
+            }, headers={"Cache-Control": "private, no-store"})
+    except ValueError:
+        return web.json_response({"error": "unauthorized"}, status=401,
+                                 headers={"Cache-Control": "no-store"})
+
+
 async def gameplay_action(request):
     from services.gameplay_actions import execute_action
     try:
@@ -537,6 +576,7 @@ def register_auth_routes(app):
     app.router.add_get("/api/player/opponents", raid_opponents)
     app.router.add_get("/api/player/battles", raid_history)
     app.router.add_get("/api/player/leaderboard", public_leaderboard)
+    app.router.add_get("/api/player/world", world_overview)
     app.router.add_post("/api/auth/status", account_status)
     app.router.add_post("/api/auth/register/preview", registration_preview)
     app.router.add_post("/api/auth/register/confirm", registration_confirm)

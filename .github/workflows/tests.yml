@@ -39,6 +39,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q core database services handlers main.py webapp
-      - run: node --check webapp/platform-auth.js && node --check webapp/shared-game.js
+      - run: node --check webapp/platform-auth.js && node --check webapp/shared-game.js && node --check webapp/world-map.js
       - run: node tests/test_frontend_auth.cjs
       - run: node tests/test_game_entry_ui.cjs
+      - run: node tests/test_world_map_ui.cjs

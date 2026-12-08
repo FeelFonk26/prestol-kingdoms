@@ -866,12 +866,22 @@ document.addEventListener('DOMContentLoaded',()=>{
     try {
       if(!signedIn){await PrestolAuth.login(); signedIn=true;}
       const parts=await Promise.all(['citadel','barracks','rewards','raids','market','world'].map(async name=>{
-        const r=await fetch('components/'+name+'-ru.html');
-        if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
-        return r.text();
+        try {
+          const r=await fetch('components/'+name+'-ru.html');
+          if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
+          return await r.text();
+        } catch(error) {
+          // A missing map cannot block the working shared player economy.
+          if(name==='world')return '<section id="tab-world" class="tab-pane"><p>Карта временно недоступна. Остальная игра работает.</p></section>';
+          throw error;
+        }
       }));
       el('main-content').innerHTML=parts.join('');
-       window.PrestolWorldMap?.mount?.();
+      try { window.PrestolWorldMap?.mount?.(); }
+      catch(_) {
+        const world=el('tab-world');
+        if(world)world.textContent='Карта временно недоступна. Остальная игра работает.';
+      }
       for(const [id,action] of Object.entries({'collect-mine':'collect_mine','upgrade-mine':'upgrade_mine','upgrade-hq':'upgrade_hq','repair-wall':'repair_wall','upgrade-wall':'upgrade_wall','upgrade-turret':'upgrade_turret','activate-shield':'activate_shield','upgrade-barracks':'upgrade_barracks'})){
         const button=el('btn-'+id);if(button)button.onclick=()=>act(action);
       }

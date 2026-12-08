@@ -51,6 +51,7 @@ RESTRICTED_ROUTES = (
     "/api/player/avatar",
     "/api/player/market",
     "/api/player/leaderboard",
+    "/api/player/world",
 )
 
 

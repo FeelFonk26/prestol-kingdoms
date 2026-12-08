@@ -96,11 +96,11 @@
 .quick-actions button img{width:48px;height:48px}
 .quick-actions button strong{font-size:11px;line-height:1.15}
 .quick-actions button small{font-size:10px;line-height:1.2}
-#game-nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(9px + env(safe-area-inset-bottom,0px));width:calc(100% - 22px);max-width:540px;border-radius:24px;background:#fff;box-shadow:0 9px 28px #1d2d4b30;padding:7px 5px;z-index:50}
-#game-nav .nav-btn{border-radius:17px;gap:2px;padding:4px 0}
-#game-nav .nav-icon{display:grid;place-items:center;width:38px;height:37px}
-#game-nav .nav-icon img{width:38px;height:37px;object-fit:contain}
-#game-nav .nav-label{font-size:10px;font-weight:750}
+#game-nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(9px + env(safe-area-inset-bottom,0px));width:calc(100% - 22px);max-width:540px;border-radius:24px;background:#fff;box-shadow:0 9px 28px #1d2d4b30;padding:7px 3px;z-index:50}
+#game-nav .nav-btn{min-width:0;border-radius:14px;gap:2px;padding:4px 1px;overflow:hidden}
+#game-nav .nav-icon{display:grid;place-items:center;width:clamp(29px,8vw,38px);height:clamp(29px,8vw,37px)}
+#game-nav .nav-icon img{width:100%;height:100%;object-fit:contain}
+#game-nav .nav-label{font-size:clamp(8px,2.5vw,10px);font-weight:750;line-height:1.2;overflow:hidden;text-overflow:clip;max-width:100%}
 #main-content{padding-bottom:calc(115px + env(safe-area-inset-bottom,0px))}
 @media(max-width:375px){.top-header .currency-chip{font-size:11px;padding:4px}.currency-chip .clay-currency-icon{width:20px;height:20px}.profile-avatar{width:34px;height:34px}.quick-actions button img{width:39px;height:39px}#game-nav .nav-icon img{width:32px;height:32px}}
 
@@ -185,7 +185,7 @@
 <script src="platform-auth.js" defer></script><script src="world-map.js" defer></script><script src="shared-game.js" defer></script>
 </head><body>
 <div class="app-container" id="app-container" style="display:flex">
-<header class="top-header"><button type="button" class="profile-chip" id="profile-toggle" aria-controls="account-details" aria-expanded="false"><span class="profile-avatar"><img id="user-avatar-img" alt="Аватар" style="display:none"><span id="user-avatar">👑</span></span><span class="profile-meta"><span class="profile-name-row"><span id="user-name">ПРЕСТОЛ</span><span id="free-badge" title="Бесплатный аккаунт" aria-label="Бесплатный аккаунт">FREE</span><span id="vip-badge" style="display:none">VIP</span></span><span id="empire-rank"></span></span></button>
+<header class="top-header"><button type="button" class="profile-chip" id="profile-toggle" aria-controls="account-details" aria-expanded="false"><span class="profile-avatar"><img id="user-avatar-img" alt="Аватар" style="display:none"><span id="user-avatar">👑</span></span><span class="profile-meta"><span class="profile-name-row"><span id="user-name">ПРЕСТОЛ</span><span id="free-badge" title="Бесплатный аккаунт" aria-label="Бесплатный аккаунт">ИГРОК</span><span id="vip-badge" style="display:none">VIP</span></span><span id="empire-rank"></span></span></button>
 <div class="currency-group"><span class="currency-chip gold-chip"><img src="assets/coin.png" class="clay-currency-icon" alt="Золото"> <span id="gold-val">—</span></span><span class="currency-chip diamond-chip"><img src="assets/diamond.png" class="clay-currency-icon" alt="Алмазы"> <span id="diamond-val">—</span></span></div></header>
 <section id="auth-panel">
 <div class="entry-hero">

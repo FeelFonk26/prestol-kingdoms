@@ -138,7 +138,10 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   assert.equal(loaded.get('wheel-overlay').hidden, false);
   loaded.get('wheel-close').click();
   assert.equal(loaded.get('wheel-overlay').hidden, true);
-  assert.match(html, /id="free-badge"[^>]*>FREE</);
+  assert.match(html, /id="free-badge"[^>]*>ИГРОК</);
+  assert.match(html, /grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+  assert.match(html, /data-tab="tab-world"/);
+  assert.match(source, /PrestolWorldMap\?\.mount\?\.\(\)/);
   assert.match(html, /\.wheel-controls\s*\.btn\s*\{[^}]*white-space:normal/);
   assert.match(html, /\.guide-scroll\s*\{[^}]*overflow-y:auto/);
   assert.match(html, /#game-status:not\(:empty\)\s*\{[^}]*top:calc\(8px/);

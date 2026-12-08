@@ -8,7 +8,7 @@ const html = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.html'),
 const source = fs.readFileSync(path.join(__dirname, '../webapp/shared-game.js'), 'utf8');
 const rewardsHtml = fs.readFileSync(path.join(__dirname, '../webapp/components/rewards-ru.html'), 'utf8');
 
-function gameFixture({recognized = true, profileFailure = false, expiredAuth = false, platform = "telegram", photoUrl = null, claimedDaily = false, wheelCooldownMs = null} = {}) {
+function gameFixture({recognized = true, profileFailure = false, expiredAuth = false, platform = "telegram", photoUrl = null, claimedDaily = false, wheelCooldownMs = null, worldFailure = false} = {}) {
   let virtualNow = Date.now();
   class MockDate extends Date { static now() { return virtualNow; } }
   const tags = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g), ...rewardsHtml.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g)];
@@ -83,7 +83,9 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
       return {ok:true,message:'День 1: получено 500 золота',gold:p.gold,diamonds:p.diamonds};
     },
   };
-  const fetch = async () => ({ok:true, text:async () => '<section></section>'});
+  const fetch = async (url) => worldFailure && url === 'components/world-ru.html'
+    ? {ok:false, text:async () => ''}
+    : {ok:true, text:async () => '<section></section>'};
   vm.runInNewContext(source, {
     document, window: {confirm: () => true, Telegram: {WebApp: {close: () => closeCalls.push(true),
       initDataUnsafe: {user:{id:4321,photo_url:platform === 'telegram' ? photoUrl : null}}}},
@@ -215,6 +217,14 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   assert.equal(anonymous.get('game-toolbar').hidden, true);
   assert.equal(anonymous.get('main-content').hidden, true);
   assert.equal(anonymous.get('chat-entry').hidden, false);
+
+  const missingMap=gameFixture({worldFailure:true});
+  await missingMap.open();
+  assert.equal(missingMap.get('main-content').hidden,false,
+    'Map outage must not block signed game launch');
+  assert.match(missingMap.get('main-content').innerHTML,/Карта временно недоступна/);
+  assert.equal(missingMap.get('auth-error').hidden,true,
+    'Optional map errors are not authentication errors');
 
   const failedGame = gameFixture({profileFailure:true});
   await failedGame.open();

@@ -27,6 +27,9 @@ STATIC_ROUTES = (
     "/pilot/style.css",
     "/pilot/platform-auth.js",
     "/pilot/shared-game.js",
+    "/pilot/world-map.js",
+    "/pilot/world-map.css",
+    "/pilot/components/world-ru.html",
     "/pilot/components/market-ru.html",
     "/pilot/components/raids-ru.html",
     "/pilot/components/rewards-ru.html",
@@ -34,8 +37,11 @@ STATIC_ROUTES = (
 # A 200 response can still be a stale pre-market integration page.
 # Insist on concrete release markers, not just "some HTML/JS was returned".
 REQUIRED_RELEASE_MARKERS = {
-    "/pilot/game": (b'data-tab="tab-market"', b'data-tab="tab-raids"', b'id="wheel-overlay"', b'id="streak-overlay"', b'id="guide-overlay"', b'id="user-avatar-img"', b'>FREE</span>'),
-    "/pilot/shared-game.js": (b'function refreshMarket(', b'market_buy', b'spinFortuneWheel(', b'renderStreak(', b'loadProfileAvatar(', b"showDialog('guide-overlay'"),
+    "/pilot/game": (b'data-tab="tab-market"', b'data-tab="tab-raids"', b'id="wheel-overlay"', b'id="streak-overlay"', b'id="guide-overlay"', b'id="user-avatar-img"', b'data-tab="tab-world"', b'>ИГРОК</span>', b'src="world-map.js"'),
+    "/pilot/shared-game.js": (b'function refreshMarket(', b'market_buy', b'spinFortuneWheel(', b'renderStreak(', b'loadProfileAvatar(', b"showDialog('guide-overlay'", b"PrestolWorldMap?.mount?.()"),
+    "/pilot/world-map.js": (b'function mount()', b'panWithinBounds', b'Великий Новгород'),
+    "/pilot/world-map.css": (b'#world-map{', b'.world-city'),
+    "/pilot/components/world-ru.html": (b'id="world-map-stage"', b'Границы государств'),
     "/pilot/platform-auth.js": (b'market: () => request(', b'avatar: async'),
     "/pilot/components/market-ru.html": (b'id="btn-market-sell"',),
 }
@@ -91,7 +97,8 @@ async def smoke_http(origin: str, *, public: bool = False,
                 if response.status != 200:
                     raise RuntimeError("BLOCKED: shared Mini App asset unavailable: " + path)
                 if (path in ("/pilot/game", "/pilot/style.css",
-                             "/pilot/platform-auth.js", "/pilot/shared-game.js") and
+                             "/pilot/platform-auth.js", "/pilot/shared-game.js",
+                             "/pilot/world-map.js", "/pilot/world-map.css") and
                         response.headers.get("Cache-Control", "") != "no-store"):
                     raise RuntimeError("BLOCKED: Mini App executable asset cached unexpectedly: " + path)
                 content = await response.read()

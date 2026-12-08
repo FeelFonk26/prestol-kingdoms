@@ -5,6 +5,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User, UserBase, UserArmy
 from core.config import settings
+from database.crud.army_crud import lock_army_player
 
 async def get_user(session: AsyncSession, telegram_id: int) -> User | None:
     stmt = (
@@ -79,6 +80,7 @@ async def update_balance(
     user = await get_user(session, user_id)
     if not user:
         return False
+    user = await lock_army_player(session, user)
     if user.gold_coins + gold_delta < 0 or user.diamonds + diamond_delta < 0:
         return False
     user.gold_coins += gold_delta
@@ -86,34 +88,49 @@ async def update_balance(
     await session.commit()
     return True
 
-async def claim_daily_reward(session: AsyncSession, user: User) -> tuple[bool, int, int, str]:
+async def claim_daily_reward(session: AsyncSession, user: User, *, commit: bool = True, streak_day: int = 1) -> tuple[bool, int, int, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     now = datetime.utcnow()
     if user.daily_claimed_at and (now - user.daily_claimed_at) < timedelta(hours=24):
         remaining = timedelta(hours=24) - (now - user.daily_claimed_at)
         hours, remainder = divmod(int(remaining.total_seconds()), 3600)
         minutes, _ = divmod(remainder, 60)
-        return False, 0, 0, f"{hours}h {minutes}m"
+        return False, 0, 0, f"Награда будет доступна через {hours} ч {minutes} мин"
 
-    # Multiplier for VIPs
-    gold = settings.DAILY_GOLD_REWARD * (2 if user.is_vip else 1)
-    diamonds = settings.DAILY_DIAMOND_REWARD * (2 if user.is_vip else 1)
+    # Original seven-day Piko rewards, with VIP doubling currency.
+    rewards = ((500, 0), (1000, 2), (2500, 5), (5000, 10),
+               (10000, 15), (20000, 25), (50000, 50))
+    if not 1 <= streak_day <= 7:
+        raise ValueError("Invalid streak day")
+    base_gold, base_diamonds = rewards[streak_day - 1]
+    gold = base_gold * (2 if user.is_vip else 1)
+    diamonds = base_diamonds * (2 if user.is_vip else 1)
+    if streak_day == 7:
+        now_shield = user.base.shield_until
+        user.base.shield_until = max(now, now_shield) + timedelta(hours=12) if now_shield else now + timedelta(hours=12)
 
     user.gold_coins += gold
     user.diamonds += diamonds
     user.daily_claimed_at = now
-    await session.commit()
-    return True, gold, diamonds, "Claimed"
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
+    return True, gold, diamonds, f"День {streak_day}: получено {gold} золота и {diamonds} алмазов!" + (" Щит на 12 часов активирован." if streak_day == 7 else "")
 
 VIP_PLANS = {
-    "2d": {"days": 2, "cost": 100, "label": "2-Day VIP Pass"},
-    "7d": {"days": 7, "cost": 300, "label": "7-Day Imperial VIP"},
-    "28d": {"days": 28, "cost": 1000, "label": "28-Day Sovereign VIP Crown"}
+    "2d": {"days": 2, "cost": 100, "label": "VIP на 2 дня"},
+    "7d": {"days": 7, "cost": 300, "label": "VIP на 7 дней"},
+    "28d": {"days": 28, "cost": 1000, "label": "VIP на 28 дней"}
 }
 
-async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d") -> tuple[bool, str]:
+async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d", *, commit: bool = True) -> tuple[bool, str]:
+    if commit:
+        user = await lock_army_player(session, user)
     plan_key = plan_key.lower()
     if plan_key not in VIP_PLANS:
-        return False, "Invalid VIP membership plan selected!"
+        return False, "Неизвестный тариф VIP."
     
     plan = VIP_PLANS[plan_key]
     cost = plan["cost"]
@@ -121,7 +138,7 @@ async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d") -> tu
     label = plan["label"]
 
     if user.diamonds < cost:
-        return False, f"Not enough Diamonds! {label} costs {cost} 💎. You have {user.diamonds} 💎."
+        return False, f"Недостаточно алмазов! Стоимость: {cost} 💎. У тебя {user.diamonds} 💎."
 
     user.diamonds -= cost
     now = datetime.utcnow()
@@ -133,10 +150,13 @@ async def buy_vip(session: AsyncSession, user: User, plan_key: str = "2d") -> tu
         user.membership_expires_at = now + timedelta(days=days)
 
     user.membership_tier = "VIP"
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     
     remaining_days = max(1, (user.membership_expires_at - now).days)
-    return True, f"👑 Congratulations! You acquired {label} (+{days} days)! Total VIP duration: {remaining_days} days."
+    return True, f"👑 VIP активирован на {days} дн.! Осталось: {remaining_days} дн."
 
 async def get_top_richest(session: AsyncSession, limit: int = 10) -> Sequence[User]:
     stmt = select(User).order_by(desc(User.gold_coins)).limit(limit)

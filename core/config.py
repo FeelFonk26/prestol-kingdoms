@@ -9,11 +9,22 @@ class Settings(BaseSettings):
         description="Async database connection string"
     )
     ENVIRONMENT: str = Field(default="development")
+    EXPECTED_WORLD_ID: str = ""  # Generated only after exact cutover verification
     LOG_LEVEL: str = Field(default="INFO")
     MINI_APP_URL: str = Field(default="https://pikobot-app.pages.dev", description="Cloudflare Pages Mini App URL")
     BOT_USERNAME: str = Field(default="Piko_Officialbot", description="Telegram Bot Username")
     MINI_APP_SHORT_NAME: str = Field(default="app", description="BotFather Web App Short Name")
     
+    VK_APP_ID: int = 54935736
+    VK_APP_SECRET: str = ""
+    VK_COMMUNITY_TOKEN: str = ""
+    VK_GROUP_ID: int = 0
+    ENABLE_PLATFORM_AUTH: bool = False
+    API_ONLY: bool = False  # Pilot mode: API and Mini App, no Telegram/VK polling
+    BOT_ONLY: bool = False  # TG+VK polling, no HTTP listener; shares approved PostgreSQL
+    PORT: int = 0
+    API_BIND_HOST: str = "127.0.0.1"  # Production VPS: expose only through HTTPS reverse proxy
+
     # Game Economy Defaults
     STARTING_GOLD: int = 1000
     STARTING_DIAMONDS: int = 25

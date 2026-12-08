@@ -5,6 +5,7 @@ from aiogram.filters import Command, ChatMemberUpdatedFilter, JOIN_TRANSITION
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User
 from database.crud.user_crud import claim_daily_reward
+from core.config import settings
 
 router = Router(name="group")
 
@@ -18,16 +19,16 @@ async def cmd_daily(message: Message, current_user: User, session: AsyncSession)
     success, gold, diamonds, text = await claim_daily_reward(session, current_user)
     if success:
         await message.answer(
-            f"🎁 **Daily Reward Claimed!** 🎉\n\n"
-            f"• 🪙 **+{gold:,} Piko Gold Coins**\n"
-            f"• 💎 **+{diamonds} Piko Diamonds**\n\n"
-            f"Come back tomorrow for your next reward!",
+            f"🎁 **Ежедневная награда получена!** 🎉\n\n"
+            f"• 🪙 **+{gold:,} золота**\n"
+            f"• 💎 **+{diamonds} алмазов**\n\n"
+            f"Возвращайся завтра за следующей наградой!",
             parse_mode="Markdown"
         )
     else:
         await message.answer(
-            f"⏳ You have already claimed your daily reward!\n"
-            f"Please wait **{text}** before claiming again.",
+            f"⏳ Сегодня награда уже получена!\n"
+            f"Следующая награда через **{text}** .",
             parse_mode="Markdown"
         )
 
@@ -36,12 +37,12 @@ async def cb_claim_daily(call: CallbackQuery, current_user: User, session: Async
     success, gold, diamonds, text = await claim_daily_reward(session, current_user)
     if success:
         await call.answer(
-            f"🎁 Daily Claimed! +{gold} Gold, +{diamonds} Diamonds!",
+            f"🎁 Награда получена! +{gold} золота, +{diamonds} алмазов!",
             show_alert=True
         )
     else:
         await call.answer(
-            f"⏳ Already claimed! Wait: {text}",
+            f"⏳ Награда уже получена. Осталось: {text}",
             show_alert=True
         )
 
@@ -52,15 +53,19 @@ async def welcome_new_member(event: ChatMemberUpdated):
     if new_user.is_bot:
         return
     welcome_text = (
-        f"👋 Welcome [{new_user.full_name}](tg://user?id={new_user.id}) to the Realm!\n\n"
-        f"🏰 Build your Kingdom, train troops, and conquer your rivals with **PikoBot**!\n"
-        f"Type `/start` or `/help` to build your base!"
+        f"👋 Добро пожаловать, [{new_user.full_name}](tg://user?id={new_user.id}) в ПРЕСТОЛ!\n\n"
+        f"🏰 Строй крепость, собирай войска и сражайся за престол!\n"
+        f"Отправь `/start` или `/help`, чтобы начать игру."
     )
     await event.answer(welcome_text, parse_mode="Markdown")
 
 # Random Group Coin Drops & Chat Engagement
 @router.message(F.chat.type.in_({"group", "supergroup"}))
 async def group_chat_engagement(message: Message, session: AsyncSession):
+    # Legacy in-memory drops are not safe for shared PostgreSQL economy.
+    # Keep group engagement disabled until rewards get durable idempotency.
+    if settings.ENABLE_PLATFORM_AUTH:
+        return
     if not message.from_user or message.from_user.is_bot:
         return
 
@@ -75,7 +80,7 @@ async def group_chat_engagement(message: Message, session: AsyncSession):
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text=f"🎁 Grab Treasure ({drop_amount} 🪙)!",
+                        text=f"🎁 Забрать сокровище ({drop_amount} 🪙)!",
                         callback_data=f"claim_drop_{chat_id}_{drop_amount}"
                     )
                 ]
@@ -83,15 +88,18 @@ async def group_chat_engagement(message: Message, session: AsyncSession):
         )
 
         await message.answer(
-            "💎✨ **A MYSTERIOUS TREASURE CHEST DROPPED IN THE CHAT!** ✨💎\n\n"
-            f"A treasure chest containing **{drop_amount:,} Piko Gold Coins** appeared!\n"
-            "Be the fastest general to grab it!",
+            "💎✨ **В ЧАТЕ ПОЯВИЛСЯ СУНДУК С СОКРОВИЩАМИ!** ✨💎\n\n"
+            f"В сундуке **{drop_amount:,} золота** !\n"
+            "Успей забрать первым!",
             reply_markup=drop_keyboard,
             parse_mode="Markdown"
         )
 
 @router.callback_query(F.data.startswith("claim_drop_"))
 async def cb_claim_drop(call: CallbackQuery, current_user: User, session: AsyncSession):
+    if settings.ENABLE_PLATFORM_AUTH:
+        await call.answer("🎁 Групповые сундуки временно недоступны.", show_alert=True)
+        return
     parts = call.data.split("_")
     chat_id = int(parts[2])
     drop_amount = int(parts[3])
@@ -102,9 +110,9 @@ async def cb_claim_drop(call: CallbackQuery, current_user: User, session: AsyncS
         await session.commit()
 
         await call.message.edit_text(
-            f"🎉 [{call.from_user.full_name}](tg://user?id={call.from_user.id}) was the fastest and claimed the **{drop_amount:,} 🪙 Piko Gold Coins**! 💰",
+            f"🎉 [{call.from_user.full_name}](tg://user?id={call.from_user.id}) первым забрал **{drop_amount:,} 🪙 золота**! 💰",
             parse_mode="Markdown"
         )
-        await call.answer("💰 You claimed the treasure chest!", show_alert=True)
+        await call.answer("💰 Сундук твой!", show_alert=True)
     else:
-        await call.answer("⚡ Too late! Someone already claimed this chest.", show_alert=True)
+        await call.answer("⚡ Поздно! Сундук уже забрали.", show_alert=True)

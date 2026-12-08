@@ -1,0 +1,71 @@
+/* PRESTOL world map. Independent component styles; gameplay DOM unaffected. */
+#tab-world{padding:10px 12px 24px}
+.world-panel{max-width:620px;margin:0 auto;min-width:0;color:#253148}
+.world-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;
+  padding:18px 17px 16px;border-radius:22px 22px 0 0;
+  background:linear-gradient(130deg,#142c40,#2b4952 70%,#615027);color:#fff;
+  box-shadow:0 10px 20px #15273c26}
+.world-heading h2{color:#fff;margin:3px 0 5px;font-size:23px;line-height:1.15;letter-spacing:-.02em}
+.world-heading p{margin:0;color:#d9e8e4;font-size:12px}
+.world-heading .world-kicker{font-size:10px;letter-spacing:.13em;text-transform:uppercase;
+  color:#e4c881;font-weight:800}
+.world-phase{flex:none;padding:7px 9px;border-radius:20px;background:#ffffff1a;
+  border:1px solid #ffffff33;color:#ffe4a5;font-size:10px;font-weight:800;max-width:110px;text-align:center}
+.world-map-frame{position:relative;overflow:hidden;border:4px solid #a48a56;border-top:0;
+  border-radius:0 0 17px 17px;box-shadow:0 12px 24px #172a3d2c;
+  background:#102b42}
+.world-map-frame:after{content:'';position:absolute;inset:0;pointer-events:none;
+  box-shadow:inset 0 0 70px #0515247a}
+#world-map{width:100%;height:auto;aspect-ratio:3/2;display:block;touch-action:none;
+  background:#183548;user-select:none;cursor:grab}
+#world-map:active{cursor:grabbing}
+.world-land{stroke:#d9b677;stroke-opacity:.72;stroke-width:2;
+  stroke-linejoin:round;filter:url(#world-land-shadow)}
+.world-city{outline:none;cursor:pointer}
+.world-city-halo{fill:#fff0aa24;stroke:#e6c77e;stroke-width:2;transition:fill .16s}
+.world-city-dot{fill:#f4cd76;stroke:#fff5cb;stroke-width:1}
+.world-city.selected .world-city-halo,.world-city:hover .world-city-halo,
+.world-city:focus .world-city-halo{fill:#fce5a380;stroke:#fff6bc;stroke-width:3}
+.world-city.selected .world-city-dot{fill:#fff;stroke:#f9c44b;stroke-width:2}
+.world-city-name{font-family:Georgia,serif;font-size:20px;font-weight:700;
+  fill:#fff1c8;stroke:#133342;stroke-width:4;paint-order:stroke;
+  letter-spacing:.2px;text-shadow:0 1px 5px #0e2d38}
+.world-map-hud{position:absolute;right:9px;top:10px;display:grid;gap:5px;z-index:2}
+.world-map-hud button{border:1px solid #d6bd80a8;border-radius:10px;background:#132638dd;
+  color:#fff1c4;width:39px;height:39px;font-size:25px;font-weight:800;line-height:1;
+  box-shadow:0 3px 8px #08162665;cursor:pointer}
+.world-map-hud button:focus-visible{outline:2px solid #f6c966;outline-offset:2px}
+.world-zoom-hint{position:absolute;bottom:9px;left:10px;right:10px;display:inline-block;
+  max-width:max-content;border-radius:20px;background:#10273dce;color:#f5e4bd;
+  padding:5px 9px;font-size:10px;z-index:1;pointer-events:none}
+.world-selected{margin:13px 0 12px;padding:14px;display:flex;align-items:flex-start;gap:12px;
+  min-height:87px;background:linear-gradient(135deg,#fffefa,#f8f2e7);
+  border:1px solid #ecdabc;border-radius:18px;box-shadow:0 5px 12px #172c4420}
+.world-selected-icon{font-size:28px;line-height:1.1}
+.world-selected strong{display:block;color:#273d4c;font-size:16px;margin-bottom:4px}
+.world-selected p{margin:0;color:#66717d;font-size:12px;line-height:1.45}
+.world-towns{background:#fff;border:1px solid #e6e9f0;padding:13px;border-radius:17px}
+.world-towns h3{margin:0 0 10px;color:#2d3e51;font-size:15px}
+.world-city-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.world-town-button{min-width:0;border:1px solid #e5dfd0;border-radius:11px;
+  background:#f7f8fa;color:#293d4d;font-size:12px;font-weight:750;
+  padding:11px 6px;min-height:42px;cursor:pointer}
+.world-town-button[aria-pressed="true"]{background:linear-gradient(135deg,#fbdf99,#f1c36a);
+  border-color:#daa84d;color:#423219;box-shadow:0 3px 9px #8e6e3924}
+.world-town-button:focus-visible{outline:2px solid #c69335;outline-offset:2px}
+.world-beta-note{background:#e8f0f3;border-left:3px solid #577991;border-radius:9px;
+  padding:11px 12px;font-size:12px;line-height:1.5;color:#31475a;margin:13px 0 7px}
+.world-source{font-size:10px;line-height:1.5;color:#7a8290;margin:6px 3px}
+@media(min-width:480px){.world-city-buttons{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:355px){
+  #tab-world{padding:7px 6px 22px}
+  .world-heading{padding:14px 12px}
+  .world-heading h2{font-size:19px}
+  .world-phase{font-size:9px;max-width:94px}
+  .world-map-hud button{width:34px;height:34px}
+  .world-selected{padding:11px}
+  .world-city-name{font-size:18px}
+}
+@media(prefers-reduced-motion:reduce){
+  .world-city-halo{transition:none}
+}

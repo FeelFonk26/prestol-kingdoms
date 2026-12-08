@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ПРЕСТОЛ — проверка входа</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://unpkg.com/@vkontakte/vk-bridge@2.15.10/dist/browser.min.js"></script>
+<script src="platform-auth.js" defer></script>
+<script src="auth-preview.js" defer></script>
+<style>
+body{background:#101d35;color:#fff;font:16px system-ui;margin:24px}main{max-width:480px;margin:auto}button,input{font:inherit;padding:12px;margin:8px 0;max-width:100%;box-sizing:border-box}button{background:#d4a537;color:#101d35;border:0;border-radius:8px}output{display:block;overflow-wrap:anywhere}input{width:100%}
+</style>
+</head>
+<body><main>
+<h1>ПРЕСТОЛ</h1><p>Тестовый вход. Игровые ресурсы не изменяются.</p>
+<label for="link">Код привязки (необязательно)</label><input id="link" autocomplete="off">
+<button id="login">Войти</button>
+<button id="create" disabled>Создать код привязки</button>
+<button id="logout" disabled>Выйти</button>
+<output id="status" aria-live="polite"></output>
+</main></body></html>

@@ -24,29 +24,29 @@ def format_army_card(user: User) -> str:
 
     horns, rem_secs = get_current_raid_horns(user)
     if horns >= 3:
-        horn_info = "📯 **War Horns (Raid Energy):** `3 / 3` *(Full Strength)*"
+        horn_info = "📯 **Боевые рога:** `3 / 3` *(полный запас)*"
     else:
         mins, secs = divmod(rem_secs, 60)
-        horn_info = f"📯 **War Horns (Raid Energy):** `{horns} / 3` *(+1 in {mins}m {secs}s)*"
+        horn_info = f"📯 **Боевые рога:** `{horns} / 3` *(+1 через {mins} мин {secs} сек)*"
 
     return (
-        f"⚔️ **MILITARY WAR ROOM & BARRACKS** ⛺\n"
+        f"⚔️ **АРМИЯ И КАЗАРМЫ** ⛺\n"
         f"━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🎖️ **Commander:** `{user.full_name}`\n"
-        f"⛺ **Barracks Level:** `Lv.{army.barracks_level}`\n"
-        f"🪖 **Capacity:** `{army.total_troops} / {max_capacity} Troops`\n"
-        f"💥 **Total Strike Power:** `{total_pwr}` ATK\n"
+        f"🎖️ **Командир:** `{user.full_name}`\n"
+        f"⛺ **Уровень казарм:** `{army.barracks_level}`\n"
+        f"🪖 **Вместимость:** `{army.total_troops} / {max_capacity} воинов`\n"
+        f"💥 **Общая сила атаки:** `{total_pwr}` атаки\n"
         f"{horn_info}\n\n"
-        f"📋 **Standing Divisions:**\n"
-        f"• ⚔️ **Infantry:** `{army.infantry_count}` units (Power: `{infantry_pwr}`)\n"
-        f"   *Fast front-line warriors (Cost: 20 🪙 each)*\n"
-        f"• 🏹 **Archers:** `{army.archer_count}` units (Power: `{archer_pwr}`)\n"
-        f"   *Ranged defense piercers (Cost: 50 🪙 each)*\n"
-        f"• 🛡️ **Siege Engines:** `{army.siege_count}` units (Power: `{siege_pwr}`)\n"
-        f"   *Massive fortress wall destroyers (Cost: 250 🪙 each)*\n\n"
-        f"⛺ Upgrade Barracks: `{next_barracks_cost:,} 🪙`\n"
+        f"📋 **Подразделения:**\n"
+        f"• ⚔️ **Пехота:** `{army.infantry_count}` воинов (Сила: `{infantry_pwr}`)\n"
+        f"   *Ближний бой • 20 🪙 за бойца*\n"
+        f"• 🏹 **Лучники:** `{army.archer_count}` воинов (Сила: `{archer_pwr}`)\n"
+        f"   *Дальний бой • 50 🪙 за бойца*\n"
+        f"• 🛡️ **Осадные орудия:** `{army.siege_count}` воинов (Сила: `{siege_pwr}`)\n"
+        f"   *Разрушение стен • 250 🪙 за орудие*\n\n"
+        f"⛺ Улучшить казармы: `{next_barracks_cost:,} 🪙`\n"
         f"━━━━━━━━━━━━━━━━━━━━━\n"
-        f"💡 *Command: `/train <infantry|archer|siege> <amount>` to recruit custom batches!*"
+        f"💡 *Команда: `/train <infantry|archer|siege> <amount>` для набора войск!*"
     )
 
 @router.message(Command("army"))
@@ -129,9 +129,9 @@ async def cmd_train(message: Message, current_user: User, session: AsyncSession)
     args = message.text.split() if message.text else []
     if len(args) < 3:
         await message.answer(
-            "⚠️ **Usage:** `/train <type> <amount>`\n"
-            "• Types: `infantry` (20 🪙), `archer` (50 🪙), `siege` (250 🪙)\n"
-            "• Example: `/train infantry 50`",
+            "⚠️ **Формат:** `/train <type> <amount>`\n"
+            "• Типы: `infantry` (20 🪙), `archer` (50 🪙), `siege` (250 🪙)\n"
+            "• Пример: `/train infantry 50`",
             parse_mode="Markdown"
         )
         return
@@ -140,7 +140,7 @@ async def cmd_train(message: Message, current_user: User, session: AsyncSession)
     try:
         amount = int(args[2])
     except ValueError:
-        await message.answer("❌ Amount must be a valid integer number!")
+        await message.answer("❌ Количество должно быть целым числом!")
         return
 
     success, msg = await train_troops(session, current_user, troop_type, amount)

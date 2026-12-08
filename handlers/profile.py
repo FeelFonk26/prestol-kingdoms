@@ -11,55 +11,55 @@ def format_profile_card(user: User) -> str:
         diff = user.membership_expires_at - datetime.utcnow()
         days_left = max(0, diff.days)
         hours_left = int(diff.seconds // 3600)
-        vip_status = f"✨👑 **[VIP ROYAL EMPEROR]** ({days_left}d {hours_left}h left) 👑✨"
+        vip_status = f"👑 VIP: осталось {days_left} дн. {hours_left} ч."
     elif user.is_vip:
-        vip_status = "✨👑 **[VIP ROYAL EMPEROR]** 👑✨"
+        vip_status = "👑 VIP активен"
     else:
-        vip_status = "🌱 Free Citizen"
+        vip_status = "🌱 Обычный игрок"
 
     base_hq = user.base.hq_level if user.base else 1
-    wall_status = f"{user.base.wall_hp}/{user.base.max_wall_hp} HP" if user.base else "N/A"
+    wall_status = f"{user.base.wall_hp}/{user.base.max_wall_hp}" if user.base else "Нет данных"
     defense_pwr = user.base.defense_power if user.base else 0
-    shield_status = "🛡️ Active" if (user.base and user.base.is_shielded) else "❌ Exposed"
+    shield_status = "🛡️ Активен" if (user.base and user.base.is_shielded) else "❌ Неактивен"
 
     army_troops = user.army.total_troops if user.army else 0
     army_power = user.army.total_attack_power if user.army else 0
 
     from services.battle_engine import get_current_raid_horns
     horns, rem_secs = get_current_raid_horns(user)
-    horn_txt = f"{horns}/3" if horns >= 3 else f"{horns}/3 (+1 in {rem_secs//60}m)"
+    horn_txt = f"{horns}/3" if horns >= 3 else f"{horns}/3 (следующий через {rem_secs//60} мин.)"
 
     return (
-        f"👤 **EMPEROR PROFILE** 🏛️\n"
+        f"👤 **ПРОФИЛЬ ПРАВИТЕЛЯ** 🏛️\n"
         f"━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🏷️ **Name:** `{user.full_name}`\n"
-        f"🆔 **Empire ID:** `{user.telegram_id}`\n"
-        f"🎖️ **Rank:** {vip_status}\n\n"
-        f"💰 **Treasury & Wealth:**\n"
-        f"• 🪙 **Gold Coins:** `{user.gold_coins:,}` Piko Coins\n"
-        f"• 💎 **Diamonds:** `{user.diamonds:,}` Piko Gems\n\n"
-        f"🏰 **Fortress & Defense:**\n"
-        f"• HQ Level: `Lv.{base_hq}`\n"
-        f"• Wall Integrity: `{wall_status}`\n"
-        f"• Defense Rating: `{defense_pwr}` 🛡️\n"
-        f"• Peace Shield: {shield_status}\n\n"
-        f"⚔️ **Military Assets:**\n"
-        f"• Standing Troops: `{army_troops}` units\n"
-        f"• Army Attack Power: `{army_power}` 💥\n"
-        f"• 📯 War Horns (Energy): `{horn_txt}`\n"
+        f"🏷️ **Имя:** {user.full_name}\n"
+        f"🆔 **ID персонажа:** {user.telegram_id}\n"
+        f"🎖️ **Статус:** {vip_status}\n\n"
+        f"💰 **Казна:**\n"
+        f"• 🪙 **Золото:** {user.gold_coins:,}\n"
+        f"• 💎 **Алмазы:** {user.diamonds:,}\n\n"
+        f"🏰 **Крепость и защита:**\n"
+        f"• Уровень цитадели: {base_hq}\n"
+        f"• Прочность стены: {wall_status}\n"
+        f"• Сила обороны: {defense_pwr} 🛡️\n"
+        f"• Защитный щит: {shield_status}\n\n"
+        f"⚔️ **Армия:**\n"
+        f"• Войск: {army_troops}\n"
+        f"• Сила атаки: {army_power} 💥\n"
+        f"• 📯 Боевые рога: {horn_txt}\n"
         f"━━━━━━━━━━━━━━━━━━━━━\n"
-        f"💡 *Upgrade your base or train troops to increase your influence!*"
+        f"💡 *Улучшай крепость и набирай войска, чтобы усилить королевство.*"
     )
 
 def profile_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(text="🏰 View Base", callback_data="view_base"),
-                InlineKeyboardButton(text="⚔️ View Army", callback_data="view_army")
+                InlineKeyboardButton(text="🏰 Замок", callback_data="view_base"),
+                InlineKeyboardButton(text="⚔️ Армия", callback_data="view_army")
             ],
             [
-                InlineKeyboardButton(text="🔙 Main Menu", callback_data="main_menu")
+                InlineKeyboardButton(text="🔙 Главное меню", callback_data="main_menu")
             ]
         ]
     )

@@ -1,5 +1,8 @@
 import asyncio
+import html
+import json
 from datetime import datetime
+from uuid import NAMESPACE_URL, uuid5
 from aiogram import Bot
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from aiogram.exceptions import TelegramAPIError
@@ -9,21 +12,96 @@ from core.database import AsyncSessionLocal
 from core.config import settings
 from core.logger import logger
 from database.models import UserBase
-
-# In-memory tracking of sent alert thresholds: set of (user_id, shield_until_iso, threshold_tag)
-_sent_shield_alerts = set()
+from database.models.platform_identity import PlayerAccount, PlatformIdentity, GameplayReceipt
+from services.platform_accounts import digest
 
 def get_shield_alert_keyboard() -> InlineKeyboardMarkup:
+    """Only action buttons needed to inspect or protect the fortress."""
     buttons = [
         [
-            InlineKeyboardButton(text="🛡️ Renew Shield (10 💎)", callback_data="base_shield"),
-            InlineKeyboardButton(text="🏰 Inspect Citadel", callback_data="view_base")
+            InlineKeyboardButton(text="🛡️ Продлить щит (10 💎)", callback_data="base_shield"),
+            InlineKeyboardButton(text="🏰 Крепость", callback_data="view_base")
         ],
         [
-            InlineKeyboardButton(text="🎮 Open Citadel in Mini App 🚀", web_app=WebAppInfo(url=settings.MINI_APP_URL))
+            InlineKeyboardButton(text="🎮 Открыть крепость в игре",
+                                 web_app=WebAppInfo(url=settings.MINI_APP_URL))
         ]
     ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def format_shield_alert(tag: str, user_name: str, gold_at_risk: int) -> str:
+    """HTML-safe Russian shield notifications for all four expiry windows."""
+    name = html.escape(user_name or "Правитель")
+    gold = f"{gold_at_risk:,}".replace(",", " ")
+    if tag == "5m":
+        return (
+            "🚨 <b>Щит крепости: осталось 5 минут!</b>\n\n"
+            f"👑 {name}, твоя защита скоро закончится.\n"
+            f"⚔️ Соперники смогут атаковать крепость и захватить до <b>{gold} 🪙</b>.\n\n"
+            "🛡️ Продли щит или укрепи оборону."
+        )
+    if tag == "30m":
+        return (
+            "⚠️ <b>Щит крепости: осталось 30 минут</b>\n\n"
+            f"👑 {name}, защита скоро перестанет действовать.\n"
+            f"💰 Под угрозой до <b>{gold} 🪙</b> из твоей казны.\n\n"
+            "Проверь стены и подготовь защиту королевства."
+        )
+    if tag == "2h":
+        return (
+            "🔔 <b>Щит крепости: осталось 2 часа</b>\n\n"
+            f"👑 {name}, через два часа закончится защита крепости.\n"
+            f"💰 При нападении можно потерять до <b>{gold} 🪙</b>.\n\n"
+            "Проверь крепость и при необходимости продли щит."
+        )
+    if tag == "6h":
+        return (
+            "🛡️ <b>Щит крепости: осталось 6 часов</b> ⏳\n\n"
+            f"👑 {name}, это раннее напоминание о защите королевства.\n\n"
+            "Через шесть часов щит перестанет действовать. "
+            "Собери золото из шахты и проверь оборону крепости."
+        )
+    raise ValueError("Unknown shield alert threshold")
+
+
+def alert_receipt_id(account_id: str, shield_until_iso: str, threshold_tag: str) -> str:
+    """Stable across restarts and processes, tied to the exact shield expiry."""
+    return str(uuid5(NAMESPACE_URL,
+        f"prestol:telegram:shield-notice:{account_id}:{shield_until_iso}:{threshold_tag}"))
+
+
+async def reserve_shield_alert(account_id: str, shield_until_iso: str,
+                               threshold_tag: str) -> bool:
+    """Atomically claim a single notification in existing PostgreSQL receipts.
+
+    PlayerAccount row lock serializes claims by separate polling processes.
+    Reserve before the network request: an uncertain network response cannot
+    safely be treated as a failure and resent to the player.
+    """
+    claim_id = alert_receipt_id(account_id, shield_until_iso, threshold_tag)
+    async with AsyncSessionLocal.begin() as db:
+        account = (await db.execute(select(PlayerAccount).where(
+            PlayerAccount.id == account_id).with_for_update())).scalar_one_or_none()
+        if account is None:
+            return False
+        if await db.get(GameplayReceipt, (account_id, claim_id)) is not None:
+            return False
+        db.add(GameplayReceipt(
+            account_id=account_id,
+            request_id=claim_id,
+            payload_hash=digest(f"shield-notice:{shield_until_iso}:{threshold_tag}"),
+            response_json=json.dumps({
+                "kind": "telegram_shield_notice",
+                "shield_until": shield_until_iso,
+                "threshold": threshold_tag,
+                "status": "reserved"
+            }),
+            created_at=datetime.utcnow(),
+        ))
+        await db.flush()
+    return True
+
 
 async def check_and_send_shield_alerts(bot: Bot) -> None:
     now = datetime.utcnow()
@@ -44,67 +122,50 @@ async def check_and_send_shield_alerts(bot: Bot) -> None:
                 diff = base.shield_until - now
                 rem_seconds = int(diff.total_seconds())
                 shield_iso = base.shield_until.isoformat()
-                user_id = user.telegram_id
+                identity = (await session.execute(
+                    select(PlatformIdentity.account_id, PlatformIdentity.external_id)
+                    .join(PlayerAccount, PlayerAccount.id == PlatformIdentity.account_id)
+                    .where(PlayerAccount.legacy_telegram_id == user.telegram_id,
+                           PlatformIdentity.platform == "telegram")
+                )).one_or_none()
+                # Never send a Telegram notification to a synthetic VK ID.
+                if identity is None:
+                    continue
+                account_id, user_id = identity
                 gold_at_risk = int(user.gold_coins * 0.70)
-                user_name = user.full_name or "Emperor"
+                user_name = user.full_name or "Правитель"
 
-                # Thresholds to notify: 6h (21600s), 2h (7200s), 30m (1800s), 5m (300s)
-                # We check in descending order of urgency
-                targets = [
-                    (300, "5m", (
-                        "🚨🔥 **CRITICAL CITADEL EMERGENCY: 5 MINUTES LEFT!** 🔥🚨\n"
-                        "━━━━━━━━━━━━━━━━━━━━━\n"
-                        f"Emperor `{user_name}`, your Divine Peace Shield expires in **ONLY 5 MINUTES**!\n\n"
-                        f"💀 In moments, rival kingdoms will be able to raid your base and plunder up to `{gold_at_risk:,} 🪙` Gold!\n\n"
-                        "⚡ **Act immediately:** Tap below to renew your Peace Treaty or reinforce defenses right now!"
-                    )),
-                    (1800, "30m", (
-                        "⚠️⚡ **CITADEL DEFENSE WARNING: 30 MINUTES REMAINING!** ⚡⚠️\n"
-                        "━━━━━━━━━━━━━━━━━━━━━\n"
-                        f"Emperor `{user_name}`, enemy scouts are approaching your fortress!\n\n"
-                        f"🛡️ Your protection treaty falls in **30 minutes**.\n"
-                        f"💰 Vault Exposure: `{gold_at_risk:,} 🪙` Gold at risk of plundering.\n\n"
-                        "👉 Be active, prepare your army garrison, or renew your Peace Treaty immediately!"
-                    )),
-                    (7200, "2h", (
-                        "🔔🏰 **CITADEL DEFENSE NOTICE: 2 HOURS REMAINING** 🛡️\n"
-                        "━━━━━━━━━━━━━━━━━━━━━\n"
-                        f"Emperor `{user_name}`, war drums can be heard beyond the valley.\n\n"
-                        f"⏳ Your Citadel Peace Shield will expire in **2 hours**.\n"
-                        f"🏦 Unprotected treasury: `{gold_at_risk:,} 🪙` Gold.\n\n"
-                        "Log in, check your Wall HP, and ensure your base stays protected!"
-                    )),
-                    (21600, "6h", (
-                        "🛡️🏰 **CITADEL PEACE TREATY: 6 HOURS REMAINING** ⏳\n"
-                        "━━━━━━━━━━━━━━━━━━━━━\n"
-                        f"Emperor `{user_name}`, this is your kingdom's early defense alert.\n\n"
-                        f"🕊️ Your base shield will expire in **6 hours**.\n"
-                        "Make sure to remain active today, collect accumulated gold from your mine, and keep your defenses strong!"
-                    ))
-                ]
+                # Most urgent threshold first, once per window in this process.
+                targets = [(300, "5m"), (1800, "30m"),
+                           (7200, "2h"), (21600, "6h")]
 
-                for threshold_seconds, tag, alert_text in targets:
-                    alert_key = (user_id, shield_iso, tag)
-                    if rem_seconds <= threshold_seconds and alert_key not in _sent_shield_alerts:
-                        # Mark as sent immediately to avoid duplicates
-                        _sent_shield_alerts.add(alert_key)
-                        try:
-                            await bot.send_message(
-                                chat_id=user_id,
-                                text=alert_text,
-                                reply_markup=get_shield_alert_keyboard(),
-                                parse_mode="Markdown"
-                            )
-                            logger.info(f"Sent {tag} shield expiration alert to user {user_id} ({user_name})")
-                        except TelegramAPIError as tg_err:
-                            logger.debug(f"Could not send shield alert to user {user_id}: {tg_err}")
-                        except Exception as e:
-                            logger.error(f"Error sending shield alert to {user_id}: {e}")
-                        break  # Only send the most specific trigger for this tick
-
-        # Periodic cleanup of old alert keys
-        if len(_sent_shield_alerts) > 10000:
-            _sent_shield_alerts.clear()
+                for threshold_seconds, tag in targets:
+                    # Do not announce "6 hours remaining" when only 3 hours
+                    # remain, nor replay old thresholds after a service restart.
+                    # 45-second poll gives repeated opportunities in this
+                    # 3-minute crossing window (even for 5-minute warning).
+                    if not threshold_seconds - 180 < rem_seconds <= threshold_seconds:
+                        continue
+                    if not await reserve_shield_alert(account_id, shield_iso, tag):
+                        break
+                    try:
+                        await bot.send_message(
+                            chat_id=user_id,
+                            text=format_shield_alert(tag, user_name, gold_at_risk),
+                            reply_markup=get_shield_alert_keyboard(),
+                            parse_mode="HTML"
+                        )
+                        logger.info("Sent %s shield expiry notice to Telegram user %s",
+                                    tag, user_id)
+                    except TelegramAPIError as tg_err:
+                        # Claim deliberately remains recorded: Telegram may
+                        # deliver a message even if the response is uncertain.
+                        logger.warning("Telegram shield notice failed (%s): %s",
+                                       tag, type(tg_err).__name__)
+                    except Exception as exc:
+                        logger.error("Shield notice send error (%s): %s",
+                                     tag, type(exc).__name__)
+                    break
 
     except Exception as e:
         logger.error(f"Error in shield expiration notifier loop: {e}")

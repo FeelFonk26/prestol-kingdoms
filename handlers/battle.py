@@ -7,9 +7,24 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import User
 from database.crud.user_crud import get_user
+from core.config import settings
+from database.models.platform_identity import PlatformIdentity, PlayerAccount
 from services.battle_engine import execute_attack
 
 router = Router(name="battle")
+
+async def telegram_target(session: AsyncSession, telegram_id: int):
+    """Use the linked character's internal key, not the public Telegram ID."""
+    if settings.ENABLE_PLATFORM_AUTH:
+        query = (select(PlayerAccount.legacy_telegram_id)
+                 .join(PlatformIdentity, PlatformIdentity.account_id == PlayerAccount.id)
+                 .where(PlatformIdentity.platform == "telegram",
+                        PlatformIdentity.external_id == telegram_id))
+        internal_id = (await session.execute(query)).scalar_one_or_none()
+        if internal_id is not None:
+            return await get_user(session, internal_id)
+    return await get_user(session, telegram_id)
+
 
 @router.message(Command("attack"))
 @router.message(Command("raid"))
@@ -20,11 +35,11 @@ async def cmd_attack(message: Message, current_user: User, session: AsyncSession
     if message.reply_to_message and message.reply_to_message.from_user:
         target_tg_user = message.reply_to_message.from_user
         if target_tg_user.is_bot:
-            await message.answer("🤖 You cannot attack bots, Commander!")
+            await message.answer("🤖 Нельзя атаковать ботов!")
             return
-        defender = await get_user(session, target_tg_user.id)
+        defender = await telegram_target(session, target_tg_user.id)
         if not defender:
-            await message.answer("❌ This user hasn't registered in PikoBot yet!")
+            await message.answer("❌ У этого игрока ещё нет персонажа в ПРЕСТОЛЕ!")
             return
 
     # Option 2: Provide username or user ID: /attack @username or /attack 123456
@@ -32,18 +47,18 @@ async def cmd_attack(message: Message, current_user: User, session: AsyncSession
         args = message.text.split() if message.text else []
         if len(args) < 2:
             await message.answer(
-                "⚔️ **Battle Command Usage:**\n"
-                "• **In Group:** Reply to any player's message with `/attack`\n"
-                "• **By Username:** `/attack @username`\n"
-                "• **By Empire ID:** `/attack <telegram_id>`\n"
-                "• Or press **Find Raid Target** in `/army` menu!",
+                "⚔️ **Как начать набег:**\n"
+                "• **В группе:** ответь на сообщение игрока командой `/attack`\n"
+                "• **По имени пользователя:** `/attack @username`\n"
+                "• **По ID персонажа:** `/attack <telegram_id>`\n"
+                "• Или выбери **Найти цель набега** в меню `/army` menu!",
                 parse_mode="Markdown"
             )
             return
 
         target_str = args[1].replace("@", "")
         if target_str.isdigit():
-            defender = await get_user(session, int(target_str))
+            defender = await telegram_target(session, int(target_str))
         else:
             stmt = (
                 select(User)
@@ -54,7 +69,7 @@ async def cmd_attack(message: Message, current_user: User, session: AsyncSession
             defender = res.scalar_one_or_none()
 
         if not defender:
-            await message.answer(f"❌ Could not find an active empire with identifier `{target_str}`.")
+            await message.answer(f"❌ Не найдено королевство с идентификатором `{target_str}`.")
             return
 
     # Execute attack
@@ -77,10 +92,10 @@ async def cb_find_target(call: CallbackQuery, current_user: User, session: Async
 
     candidates = [u for u in all_users if not u.base.is_shielded]
     if not candidates:
-        await call.answer("🔍 No unshielded enemy bases found right now! Check back soon.", show_alert=True)
+        await call.answer("🔍 Сейчас нет доступных для нападения крепостей без щита. Попробуй позже.", show_alert=True)
         return
 
     target = random.choice(candidates)
     success, report, _ = await execute_attack(session, current_user, target)
-    await call.answer("⚔️ Assault initiated!")
+    await call.answer("⚔️ Набег начался!")
     await call.message.edit_text(report, reply_markup=battle_report_keyboard(), parse_mode="Markdown")

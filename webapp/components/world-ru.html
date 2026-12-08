@@ -1,0 +1,57 @@
+<!-- Beta phase 1: geographical exploration, without fabricated territory ownership. -->
+<section id="tab-world" class="tab-pane" aria-label="Карта мира">
+  <div class="world-panel">
+    <header class="world-heading">
+      <div>
+        <p class="world-kicker">ПРЕСТОЛ • ПУТЬ К КОРОНЕ</p>
+        <h2>🗺️ Карта мира</h2>
+        <p>Пилотный регион: Восточная Европа</p>
+      </div>
+      <span class="world-phase">Обзор региона</span>
+    </header>
+    <div class="world-map-frame">
+      <div class="world-map-hud" aria-label="Управление картой">
+        <button id="world-zoom-in" type="button" aria-label="Приблизить карту">+</button>
+        <button id="world-zoom-out" type="button" aria-label="Отдалить карту">−</button>
+        <button id="world-reset" type="button" aria-label="Вернуть исходный масштаб">⌖</button>
+      </div>
+      <svg id="world-map" viewBox="0 0 900 600" xmlns="http://www.w3.org/2000/svg"
+           aria-label="Географический обзор Восточной Европы с отмеченными городами">
+        <defs>
+          <linearGradient id="world-sea" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0" stop-color="#122b44"/><stop offset="1" stop-color="#224d62"/>
+          </linearGradient>
+          <linearGradient id="world-land-color" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0" stop-color="#4f7157"/><stop offset=".5" stop-color="#375b49"/>
+            <stop offset="1" stop-color="#254939"/>
+          </linearGradient>
+          <filter id="world-land-shadow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="2" dy="6" stdDeviation="9" flood-color="#071828" flood-opacity=".5"/>
+          </filter>
+        </defs>
+        <rect width="900" height="600" fill="url(#world-sea)"/>
+        <g id="world-map-stage">
+          <!-- Natural Earth low-resolution land geometry, simplified and clipped;
+               coastlines only, never interpreted as medieval political borders. -->
+          <path class="world-land" d="M14,302 19,290 49,282 45,240 55,224 76,215 93,235 110,234 116,199 95,193 93,178 147,167 192,170 217,156 194,143 83,161 50,138 55,112 44,89 54,73 137,23 135,12 106,0 334,0 342,41 386,56 389,43 376,32 389,22 441,39 459,32 445,13 471,0 900,0 900,600 693,597 671,558 692,560 693,541 729,541 733,516 729,499 690,494 614,531 593,558 613,583 611,600 469,600 379,541 394,537 412,515 400,505 431,489 342,515 343,531 376,536 371,545 319,564 307,559 312,547 288,539 313,526 306,520 273,513 272,503 252,507 228,547 211,550 205,582 190,600 0,600 0,302 14,302 Z M68,7 47,25 51,41 0,71 0,0 104,0 68,7 Z" fill="url(#world-land-color)"/>
+          <path class="world-map-river" d="M250 194 Q290 240 290 298 Q270 354 245 406" fill="none" stroke="#92b9b1" stroke-width="2" stroke-dasharray="4 7" opacity=".58"/>
+          <g id="world-city-layer"></g>
+        </g>
+      </svg>
+      <span class="world-zoom-hint">Двигай карту пальцем • масштабируй жестом</span>
+    </div>
+    <div id="world-selected" class="world-selected" aria-live="polite">
+      <span class="world-selected-icon" aria-hidden="true">🏰</span>
+      <div>
+        <strong id="world-selected-name">Выбери город</strong>
+        <p id="world-selected-description">Нажми на отметку или название города ниже.</p>
+      </div>
+    </div>
+    <div class="world-towns">
+      <h3>Города региона</h3>
+      <div id="world-city-buttons" class="world-city-buttons" aria-label="Выбрать город"></div>
+    </div>
+    <p class="world-beta-note">Географический обзор. Границы государств, владение провинциями и походы появятся в следующем серверном блоке. На карте пока нет захватов или боевых действий.</p>
+    <p class="world-source">Береговая линия: Natural Earth, открытые геоданные (public domain). Масштаб схематический, исторические границы не показаны.</p>
+  </div>
+</section>

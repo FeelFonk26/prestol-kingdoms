@@ -16,7 +16,7 @@ async def shared_game(request):
 
 
 def register_game_routes(app):
-    required = ("shared-game.html", "shared-game.js", "platform-auth.js", "style.css")
+    required = ("shared-game.html", "shared-game.js", "platform-auth.js", "style.css", "world-map.js", "world-map.css")
     missing = [name for name in required if not (WEB_ROOT / name).is_file()]
     if missing:
         raise RuntimeError("Mini App static files missing: " + ", ".join(missing))

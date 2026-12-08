@@ -877,11 +877,6 @@ document.addEventListener('DOMContentLoaded',()=>{
         }
       }));
       el('main-content').innerHTML=parts.join('');
-      try { window.PrestolWorldMap?.mount?.(); }
-      catch(_) {
-        const world=el('tab-world');
-        if(world)world.textContent='Карта временно недоступна. Остальная игра работает.';
-      }
       for(const [id,action] of Object.entries({'collect-mine':'collect_mine','upgrade-mine':'upgrade_mine','upgrade-hq':'upgrade_hq','repair-wall':'repair_wall','upgrade-wall':'upgrade_wall','upgrade-turret':'upgrade_turret','activate-shield':'activate_shield','upgrade-barracks':'upgrade_barracks'})){
         const button=el('btn-'+id);if(button)button.onclick=()=>act(action);
       }
@@ -953,6 +948,17 @@ document.addEventListener('DOMContentLoaded',()=>{
         finally { reloadButton.disabled = false; }
       };
       await refresh();
+      // Authenticated map state is fetched only with the current canonical
+      // account's bearer token. Map outages never prevent normal gameplay.
+      try {
+        if(typeof PrestolAuth.world !== 'function')throw new Error('Нет API карты');
+        const worldData=await PrestolAuth.world();
+        if(!window.PrestolWorldMap?.mount?.(worldData))
+          throw new Error('Карта не загрузилась');
+      } catch(_) {
+        const world=el('tab-world');
+        if(world)world.textContent='Карта временно недоступна. Остальная игра работает.';
+      }
       notice('');
       try { await Promise.all([refreshRaids(), refreshRanking(), refreshMarket()]); }
       catch(e) { notice('Королевство открыто, но рынок, рейтинг или рейды пока недоступны.'); }

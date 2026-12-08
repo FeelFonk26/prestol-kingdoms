@@ -69,6 +69,8 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
       return p;
     },
     market: async () => ({inventory: [],item_types:{},listings:[]}),
+    world: async () => ({region:'eastern_europe', phase:'geographic_beta',
+      kingdoms:[], provinces:[{id:'novgorod',name:'Великий Новгород',lat:58.521,lon:31.275,owner_kingdom_id:null}]}),
     opponents: async () => ({opponents:[],next_after:null}),
     leaderboard: async () => ({players:[]}),
     battleHistory: async () => ({battles:[]}),
@@ -89,7 +91,9 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   vm.runInNewContext(source, {
     document, window: {confirm: () => true, Telegram: {WebApp: {close: () => closeCalls.push(true),
       initDataUnsafe: {user:{id:4321,photo_url:platform === 'telegram' ? photoUrl : null}}}},
-      vkBridge: {send: async () => ({id:4321,photo_200:platform === 'vk' ? photoUrl : null})}}, PrestolAuth, fetch,
+      vkBridge: {send: async () => ({id:4321,photo_200:platform === 'vk' ? photoUrl : null})},
+      PrestolWorldMap: {mount: result => result?.provinces?.length>0},
+    }, PrestolAuth, fetch,
     setInterval: fn => {intervals.push(fn);}, Date: MockDate,
     crypto: {randomUUID:()=>'test-id'}, navigator:{}, URL,
     console,
@@ -143,7 +147,7 @@ function gameFixture({recognized = true, profileFailure = false, expiredAuth = f
   assert.match(html, /id="free-badge"[^>]*>ИГРОК</);
   assert.match(html, /grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
   assert.match(html, /data-tab="tab-world"/);
-  assert.match(source, /PrestolWorldMap\?\.mount\?\.\(\)/);
+  assert.match(source, /PrestolWorldMap\?\.mount\?\.\(worldData\)/);
   assert.match(html, /\.wheel-controls\s*\.btn\s*\{[^}]*white-space:normal/);
   assert.match(html, /\.guide-scroll\s*\{[^}]*overflow-y:auto/);
   assert.match(html, /#game-status:not\(:empty\)\s*\{[^}]*top:calc\(8px/);

@@ -80,6 +80,42 @@ class CrossPlatformGameplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         return await response.json()
 
+    async def test_world_provinces_are_same_from_tg_vk_and_not_public(self):
+        from database.models.world import WorldProvince
+        from services.world_catalog import BETA_GEOGRAPHIC_HUBS
+        async with self.sessions() as db, db.begin():
+            await create_from_chat(db, "telegram", self.tg_uid)
+            code, _ = await issue_link_from_chat(db, "telegram", self.tg_uid)
+            pending = await stage_link_from_chat(db, code, "vk", self.vk_uid)
+            await complete_staged_link_from_chat(db, "vk", self.vk_uid,
+                                                 pending.request_ref)
+            for hub in BETA_GEOGRAPHIC_HUBS:
+                if await db.get(WorldProvince, hub.id) is None:
+                    db.add(WorldProvince(id=hub.id, name=hub.name,
+                        center_lat=hub.lat, center_lon=hub.lon))
+        status, tg = await self.call("/api/auth/telegram",
+                                    {"initData": tg_signed(self.tg_uid)})
+        self.assertEqual(status, 200)
+        status, vk = await self.call("/api/auth/vk",
+                                    {"launch_params": vk_signed(self.vk_uid)})
+        self.assertEqual(status, 200)
+        results = []
+        for token in (tg["token"], vk["token"]):
+            resp = await self.client.get("/api/player/world",
+                headers={"Authorization": "Bearer " + token})
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers["Cache-Control"], "private, no-store")
+            results.append(await resp.json())
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(len(results[0]["provinces"]), len(BETA_GEOGRAPHIC_HUBS))
+        self.assertFalse(results[0]["ownership_actions_enabled"])
+        self.assertFalse(results[0]["boundaries_confirmed"])
+        self.assertIsNone(results[0]["kingdom_id"])
+        self.assertEqual(results[0]["kingdoms"], [])
+        self.assertTrue(all(p["owner_kingdom_id"] is None for p in results[0]["provinces"]))
+        unauth = await self.client.get("/api/player/world")
+        self.assertEqual(unauth.status, 401)
+
     async def test_vk_action_visible_in_tg_and_receipt_replayed_across_platforms(self):
         # Both chat apps identify their sender server-side before registration.
         async with self.sessions() as db, db.begin():

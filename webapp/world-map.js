@@ -34,8 +34,31 @@
     for(const [name,value] of Object.entries(attrs||{}))node.setAttribute(name,String(value));
     return node;
   }
-  function mount() {
+  function mount(payload) {
     if(typeof document==='undefined')return false;
+    // The map's territory and membership state always comes from the signed
+    // canonical API. Static geography is never used as proof of ownership.
+    const all=payload?.provinces;
+    if(!Array.isArray(all) || !Array.isArray(payload.kingdoms) ||
+       all.length===0 || all.length>50) return false;
+    const ids=new Set();
+    const major=new Set(['novgorod','smolensk','vladimir','ryazan','kiev']);
+    const cities=all.map(p=>{
+      if(!p || typeof p.id!=='string' || !/^[a-z0-9_-]{1,32}$/.test(p.id) ||
+         ids.has(p.id) || typeof p.name!=='string' ||
+         p.name.length<2 || p.name.length>96 ||
+         typeof p.lon!=='number' || typeof p.lat!=='number' ||
+         !Number.isFinite(p.lon) || !Number.isFinite(p.lat) ||
+         p.lon<BOUNDS.west || p.lon>BOUNDS.east ||
+         p.lat<BOUNDS.south || p.lat>BOUNDS.north) {
+        throw new Error('Некорректные данные географии');
+      }
+      ids.add(p.id);
+      return {...p,major:major.has(p.id)};
+    });
+    const kingdoms=new Map(payload.kingdoms.filter(k=>k &&
+      typeof k.id==='string' && typeof k.name==='string' &&
+      k.name.length>0 && k.name.length<=96).map(k=>[k.id,k.name]));
     const rootEl=document.getElementById('tab-world');
     if(!rootEl || rootEl.dataset.worldReady==='1')return false;
     const svg=document.getElementById('world-map');
@@ -67,7 +90,10 @@
       if(!city)return false;
       selected=id;
       label.textContent=city.name;
-      description.textContent='Город на географической карте. Игровые владения, гарнизоны и доступные походы появятся после запуска серверной системы территорий.';
+      const owner=city.owner_kingdom_id && kingdoms.get(city.owner_kingdom_id);
+      description.textContent=owner
+        ? 'Государство: '+owner+'. Маршруты и военные действия пока не активны.'
+        : 'Принадлежность ещё не определена. Захваты и походы пока недоступны.';
       marks.forEach((g,key)=>{
         g.classList.toggle('selected',key===id);
         g.setAttribute('aria-pressed',String(key===id));

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 os.environ.setdefault("BOT_TOKEN", "offline-fresh-world-setup")
 from core.database import Base
-from database.models import army, base, battle, group, market, platform_identity, user  # noqa: F401
+from database.models import army, base, battle, group, market, platform_identity, user, world  # noqa: F401
 from database.models.platform_identity import SharedWorldBinding
 from services.deployment_checks import validate_world_connection, validate_world_schema
 

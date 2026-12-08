@@ -21,7 +21,7 @@ from uuid import UUID
 
 os.environ.setdefault("BOT_TOKEN", "offline-world-migration-does-not-send")
 from sqlalchemy import inspect, select, func, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 from core.database import Base
 from database.models import world  # noqa:F401
@@ -113,9 +113,7 @@ async def migrate(credential, expected, *, apply=False):
             if (before_players, before_accounts, before_gold, before_diamonds) != (
                     after_players, after_accounts, after_gold, after_diamonds):
                 raise RuntimeError("BLOCKED: player or wallet values changed; rollback")
-        sessions = __import__("sqlalchemy.ext.asyncio", fromlist=["async_sessionmaker"]).async_sessionmaker(
-            engine, expire_on_commit=False
-        )
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
         await validate_world_schema(sessions)
         return {"mode": "applied", "players": before_players,
                 "accounts": before_accounts, "hubs": len(BETA_GEOGRAPHIC_HUBS)}

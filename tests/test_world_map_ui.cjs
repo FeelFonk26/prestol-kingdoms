@@ -51,9 +51,16 @@ global.document={
   createElementNS:(_ns,tag)=>element(tag),
   createElement:tag=>element(tag),
 };
+const serverWorld={
+  region:'eastern_europe',phase:'geographic_beta',
+  kingdoms:[],
+  provinces:World.cities.map(city=>({
+    id:city.id,name:city.name,lat:city.lat,lon:city.lon,owner_kingdom_id:null
+  })),
+};
 try{
-  assert.equal(World.mount(),true,'First mount must wire up the world map');
-  assert.equal(World.mount(),false,'Repeated boot cannot bind duplicate handlers');
+  assert.equal(World.mount(serverWorld),true,'First server-fed mount must wire up the world map');
+  assert.equal(World.mount(serverWorld),false,'Repeated boot cannot bind duplicate handlers');
   const list=elements.get('world-city-buttons');
   assert.equal(list.children.length,World.cities.length);
   const marker=elements.get('world-city-layer').children[0];
@@ -62,7 +69,7 @@ try{
   assert.equal(elements.get('world-selected-name').textContent,World.cities[0].name);
   assert.equal(marker.attrs['aria-pressed'],'true');
   assert.equal(list.children[0].attrs['aria-pressed'],'true');
-  assert.match(elements.get('world-selected-description').textContent,/после запуска серверной системы/);
+  assert.match(elements.get('world-selected-description').textContent,/Принадлежность ещё не определена/);
   const stage=elements.get('world-map-stage');
   assert.match(stage.attrs.transform,/scale\(1\.800\)/);
   elements.get('world-zoom-in').events.click();

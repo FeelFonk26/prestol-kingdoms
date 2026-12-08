@@ -242,7 +242,7 @@ assert.match(sharedJS,/PrestolAuth.registerPreview/);
 assert.match(sharedJS,/PrestolAuth.registerConfirm/);
 const rewards = fs.readFileSync(path.join(__dirname, '../webapp/components/rewards-ru.html'), 'utf8');
 assert.match(sharedHTML,/data-tab="tab-rewards"/);
-assert.match(sharedJS,/'rewards','raids','market'\].map/);
+assert.match(sharedJS,/'rewards','raids','market','world'\].map/);
 assert.match(sharedJS,/PrestolAuth.action/);
 assert.match(sharedJS,/act\('claim_daily'\)/);
 assert.match(sharedJS,/act\('buy_vip',\{plan_key:plan\}\)/);
@@ -266,7 +266,7 @@ assert.match(marketHTML,/id="market-inventory"/);
 
 const raids = fs.readFileSync(path.join(__dirname, '../webapp/components/raids-ru.html'), 'utf8');
 assert.match(sharedHTML,/data-tab="tab-raids"/);
-assert.match(sharedJS,/'raids','market'\].map/);
+assert.match(sharedJS,/'raids','market','world'\].map/);
 assert.match(sharedJS,/PrestolAuth.opponents\(cursor\)/);
 assert.match(sharedJS,/PrestolAuth.battleHistory\(\)/);
 assert.match(sharedJS,/act\('raid', \{target_account_id:target.account_id\}\)/);

@@ -865,12 +865,13 @@ document.addEventListener('DOMContentLoaded',()=>{
     busy=true;
     try {
       if(!signedIn){await PrestolAuth.login(); signedIn=true;}
-      const parts=await Promise.all(['citadel','barracks','rewards','raids','market'].map(async name=>{
+      const parts=await Promise.all(['citadel','barracks','rewards','raids','market','world'].map(async name=>{
         const r=await fetch('components/'+name+'-ru.html');
         if(!r.ok)throw new Error('Не удалось загрузить интерфейс');
         return r.text();
       }));
       el('main-content').innerHTML=parts.join('');
+       window.PrestolWorldMap?.mount?.();
       for(const [id,action] of Object.entries({'collect-mine':'collect_mine','upgrade-mine':'upgrade_mine','upgrade-hq':'upgrade_hq','repair-wall':'repair_wall','upgrade-wall':'upgrade_wall','upgrade-turret':'upgrade_turret','activate-shield':'activate_shield','upgrade-barracks':'upgrade_barracks'})){
         const button=el('btn-'+id);if(button)button.onclick=()=>act(action);
       }

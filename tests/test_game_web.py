@@ -24,6 +24,9 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
         html = await response.text()
         self.assertIn('src="platform-auth.js"', html)
         self.assertIn('src="shared-game.js"', html)
+        self.assertIn('src="world-map.js"', html)
+        self.assertIn('href="world-map.css"', html)
+        self.assertIn('data-tab="tab-world"', html)
         self.assertNotIn('src="app.js"', html)
         self.assertNotIn("supabase", html.lower())
         self.assertEqual(response.headers.get("Cache-Control"), "no-store")
@@ -31,7 +34,9 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
     async def test_scripts_and_components_are_served(self):
         for path in ("/platform-auth.js", "/shared-game.js",
                      "/style.css", "/pilot/style.css", "/pilot/platform-auth.js",
-                     "/pilot/shared-game.js", "/pilot/components/citadel-ru.html",
+                     "/pilot/shared-game.js", "/pilot/world-map.js",
+                     "/pilot/world-map.css", "/pilot/components/world-ru.html",
+                     "/pilot/components/citadel-ru.html",
                      "/pilot/components/barracks-ru.html", "/components/citadel.html",
                      "/components/barracks.html", "/components/citadel-ru.html",
                      "/components/barracks-ru.html"):
@@ -58,6 +63,12 @@ class GameWebTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/shared-game.js")
         script = await response.text()
         self.assertIn("components/'+name+'-ru.html", script)
+        self.assertIn("'market','world'", script)
+        response = await self.client.get("/pilot/components/world-ru.html")
+        content = await response.text()
+        self.assertIn('id="world-map-stage"', content)
+        self.assertIn('id="world-city-layer"', content)
+        self.assertIn("исторические границы не показаны", content)
 
     async def test_pilot_assets_are_separate_from_root(self):
         for url in ("/pilot/game", "/pilot/style.css", "/pilot/shared-game.js",

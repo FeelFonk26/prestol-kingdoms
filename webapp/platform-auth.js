@@ -223,6 +223,7 @@ window.PrestolAuth = (() => {
       return response.blob();
     },
     market: () => request('market', undefined, true, 'player'),
+    world: () => request('world', undefined, true, 'player'),
     action: (action, args, request_id) => {
       if (!request_id) throw new Error('Необходим идентификатор операции');
       // The server validates the arguments per action. Never discard the

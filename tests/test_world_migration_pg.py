@@ -74,7 +74,7 @@ class WorldMigrationIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await db.execute(select(func.count()).select_from(WorldMembership))).scalar_one(),0)
 
     async def test_wrong_world_stops_before_creating_provinces(self):
-        async with self.assertRaisesRegex(RuntimeError, "world identity"):
+        with self.assertRaisesRegex(RuntimeError, "world identity"):
             await migrate(self.api, str(uuid4()), apply=True)
         async with self.sessions() as db:
             self.assertEqual((await db.execute(select(func.count()).select_from(WorldProvince))).scalar_one(),0)

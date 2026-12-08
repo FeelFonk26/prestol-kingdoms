@@ -29,7 +29,8 @@ class FreshReleaseHTTPTests(unittest.IsolatedAsyncioTestCase):
                 return web.Response(status=404)
             headers = {"Cache-Control": "no-store"} if request.path in (
                 "/pilot/game", "/pilot/style.css",
-                "/pilot/platform-auth.js", "/pilot/shared-game.js"
+                "/pilot/platform-auth.js", "/pilot/shared-game.js",
+                "/pilot/world-map.js", "/pilot/world-map.css"
             ) else {}
             markers = () if request.path == self.stale_asset else REQUIRED_RELEASE_MARKERS.get(request.path, ())
             return web.Response(body=b"tested-asset " + b" ".join(markers), headers=headers)
@@ -63,6 +64,11 @@ class FreshReleaseHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_shared_market_component_blocks_release(self):
         self.broken_asset = "/pilot/components/market-ru.html"
         with self.assertRaisesRegex(RuntimeError, "market-ru"):
+            await smoke_http(self.origin)
+
+    async def test_missing_world_component_blocks_release(self):
+        self.broken_asset = "/pilot/components/world-ru.html"
+        with self.assertRaisesRegex(RuntimeError, "world-ru"):
             await smoke_http(self.origin)
 
     async def test_old_integration_html_200_still_blocks_release(self):
